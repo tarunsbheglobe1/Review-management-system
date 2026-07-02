@@ -1,0 +1,788 @@
+// ============================================================
+// eGlobe Review Management System
+// Prisma Schema — Microsoft SQL Server 2022
+// Enterprise Multi-Tenant SaaS Edition
+// ============================================================
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// SUPER ADMIN (Platform Administrator — separate from tenants)
+// ============================================================
+
+model SuperAdmin {
+  id               String    @id @default(cuid()) @db.NVarChar(36)
+  email            String    @unique              @db.NVarChar(255)
+  name             String                         @db.NVarChar(255)
+  password         String                         @db.NVarChar(255)
+  isActive         Boolean   @default(true)
+  lastLogin        DateTime?
+  twoFactorEnabled Boolean   @default(false)
+  twoFactorSecret  String?                        @db.NVarChar(500)
+  ipWhitelist      String?                        @db.NVarChar(Max)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  auditLogs      SuperAdminAuditLog[]
+  globalSettings GlobalSetting[]
+
+  @@index([email])
+  @@map("super_admins")
+}
+
+// ============================================================
+// GLOBAL PLATFORM SETTINGS (Super Admin only)
+// ============================================================
+
+model GlobalSetting {
+  id          String      @id @default(cuid()) @db.NVarChar(36)
+  section     String      @unique              @db.NVarChar(100)
+  data        String                           @db.NVarChar(Max)
+  updatedById String?                          @db.NVarChar(36)
+  updatedBy   SuperAdmin? @relation(fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([section])
+  @@map("global_settings")
+}
+
+// ============================================================
+// SUPER ADMIN AUDIT LOG
+// ============================================================
+
+model SuperAdminAuditLog {
+  id           String     @id @default(cuid()) @db.NVarChar(36)
+  superAdminId String                          @db.NVarChar(36)
+  action       String                          @db.NVarChar(100)
+  entityType   String                          @db.NVarChar(100)
+  entityId     String?                         @db.NVarChar(36)
+  description  String?                         @db.NVarChar(500)
+  oldValues    String?                         @db.NVarChar(Max)
+  newValues    String?                         @db.NVarChar(Max)
+  ipAddress    String?                         @db.NVarChar(50)
+  userAgent    String?                         @db.NVarChar(500)
+  createdAt    DateTime   @default(now())
+
+  superAdmin SuperAdmin @relation(fields: [superAdminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([superAdminId])
+  @@index([entityType])
+  @@index([action])
+  @@index([createdAt])
+  @@map("super_admin_audit_logs")
+}
+
+// ============================================================
+// USERS
+// ============================================================
+
+model User {
+  id          String    @id @default(cuid()) @db.NVarChar(36)
+  email       String    @unique              @db.NVarChar(255)
+  name        String                         @db.NVarChar(255)
+  password    String                         @db.NVarChar(255)
+  role        String    @default("ADMIN")    @db.NVarChar(30)
+  avatar      String?                        @db.NVarChar(500)
+  phone       String?                        @db.NVarChar(50)
+  isActive    Boolean   @default(true)
+  lastLogin   DateTime?
+  businessId  String?                        @db.NVarChar(36)
+  timezone    String    @default("UTC")      @db.NVarChar(100)
+  language    String    @default("en")       @db.NVarChar(10)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  business        Business? @relation("TenantUsers", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  ownedBusinesses Business[] @relation("BusinessOwner")
+
+  @@index([email])
+  @@index([isActive])
+  @@index([businessId])
+  @@map("users")
+}
+
+// ============================================================
+// SETTINGS (Legacy — global singleton config per section)
+// ============================================================
+
+model Settings {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  businessId String?                        @db.NVarChar(36)
+  section    String                         @db.NVarChar(100)
+  data       String                         @db.NVarChar(Max)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business? @relation("LegacySettings", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([businessId, section])
+  @@index([businessId])
+  @@index([section])
+  @@map("settings")
+}
+
+// ============================================================
+// PER-TENANT SETTINGS
+// ============================================================
+
+model TenantSettings {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  businessId String                         @db.NVarChar(36)
+  section    String                         @db.NVarChar(100)
+  data       String                         @db.NVarChar(Max)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, section])
+  @@index([businessId])
+  @@map("tenant_settings")
+}
+
+// ============================================================
+// TENANT MODULES (Feature flags per tenant)
+// ============================================================
+
+model TenantModule {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  businessId String                         @db.NVarChar(36)
+  module     String                         @db.NVarChar(100)
+  isEnabled  Boolean  @default(true)
+  config     String?                        @db.NVarChar(Max)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, module])
+  @@index([businessId])
+  @@map("tenant_modules")
+}
+
+// ============================================================
+// TENANT API CONFIGS (Per-tenant integration credentials)
+// ============================================================
+
+model TenantApiConfig {
+  id              String    @id @default(cuid()) @db.NVarChar(36)
+  businessId      String                         @db.NVarChar(36)
+  provider        String                         @db.NVarChar(100)
+  environment     String    @default("production") @db.NVarChar(20)
+  isEnabled       Boolean   @default(false)
+  credentials     String?                        @db.NVarChar(Max)
+  webhookUrl      String?                        @db.NVarChar(500)
+  callbackUrl     String?                        @db.NVarChar(500)
+  rateLimitPerHour Int?
+  lastHealthCheck DateTime?
+  healthStatus    String?                        @db.NVarChar(20)
+  lastSyncAt      DateTime?
+  errorCount      Int       @default(0)
+  lastError       String?                        @db.NVarChar(Max)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, provider])
+  @@index([businessId])
+  @@map("tenant_api_configs")
+}
+
+// ============================================================
+// GOOGLE OAUTH CREDENTIALS (Legacy singleton)
+// ============================================================
+
+model GoogleAuth {
+  id           String    @id @default(cuid()) @db.NVarChar(36)
+  businessId   String?                        @db.NVarChar(36)
+  accessToken  String?                        @db.NVarChar(Max)
+  refreshToken String?                        @db.NVarChar(Max)
+  expiresAt    DateTime?
+  isConnected  Boolean   @default(false)
+  placeId      String?                        @db.NVarChar(255)
+  accountId    String?                        @db.NVarChar(255)
+  locationId   String?                        @db.NVarChar(255)
+  accountName  String?                        @db.NVarChar(255)
+  locationName String?                        @db.NVarChar(255)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  business Business? @relation("LegacyGoogleAuth", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@map("google_auth")
+}
+
+// ============================================================
+// REVIEWS
+// ============================================================
+
+model Review {
+  id               String   @id @default(cuid()) @db.NVarChar(36)
+  businessId       String?                        @db.NVarChar(36)
+  googleReviewId   String   @unique              @db.NVarChar(255)
+  reviewerName     String                         @db.NVarChar(255)
+  reviewerPhotoUrl String?                        @db.NVarChar(500)
+  rating           Int
+  text             String                         @db.NVarChar(Max)
+  publishedAt      DateTime
+  sentiment        String   @default("NEUTRAL")   @db.NVarChar(20)
+  sentimentScore   Float    @default(0.5)
+  keywords         String   @default("[]")        @db.NVarChar(Max)
+  googleReviewUrl  String?                        @db.NVarChar(500)
+  isSynced         Boolean  @default(true)
+  isNew            Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  reply     ReviewReply?
+  aiReplies AiReplyHistory[]
+  business  Business?        @relation("TenantReviews", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([rating])
+  @@index([sentiment])
+  @@index([publishedAt])
+  @@index([isNew])
+  @@map("reviews")
+}
+
+// ============================================================
+// REVIEW REPLIES
+// ============================================================
+
+model ReviewReply {
+  id             String    @id @default(cuid()) @db.NVarChar(36)
+  reviewId       String    @unique              @db.NVarChar(36)
+  text           String                         @db.NVarChar(Max)
+  isAiGenerated  Boolean   @default(false)
+  postedToGoogle Boolean   @default(false)
+  postedAt       DateTime?
+  googleReplyId  String?                        @db.NVarChar(255)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  review Review @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([reviewId])
+  @@map("review_replies")
+}
+
+// ============================================================
+// AI REPLY HISTORY
+// ============================================================
+
+model AiReplyHistory {
+  id             String   @id @default(cuid()) @db.NVarChar(36)
+  businessId     String?                       @db.NVarChar(36)
+  reviewId       String                        @db.NVarChar(36)
+  generatedReply String                        @db.NVarChar(Max)
+  tone           String                        @db.NVarChar(50)
+  model          String   @default("gpt-4o")   @db.NVarChar(100)
+  prompt         String?                       @db.NVarChar(Max)
+  tokensUsed     Int?
+  processingTime Float?
+  wasUsed        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  review   Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  business Business? @relation("TenantAiHistory", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([reviewId])
+  @@index([tone])
+  @@index([wasUsed])
+  @@map("ai_reply_history")
+}
+
+// ============================================================
+// ANALYTICS CACHE
+// ============================================================
+
+model AnalyticsCache {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  businessId String?                        @db.NVarChar(36)
+  cacheKey   String                         @db.NVarChar(255)
+  data       String                         @db.NVarChar(Max)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@unique([businessId, cacheKey])
+  @@index([businessId])
+  @@index([expiresAt])
+  @@map("analytics_cache")
+}
+
+// ============================================================
+// SYNC LOGS
+// ============================================================
+
+model SyncLog {
+  id             String    @id @default(cuid()) @db.NVarChar(36)
+  businessId     String?                        @db.NVarChar(36)
+  status         String                         @db.NVarChar(20)
+  reviewsSynced  Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  errors         String?                        @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+  duration       Float?
+  triggeredBy    String    @default("cron")     @db.NVarChar(50)
+
+  business Business? @relation("TenantSyncLogs", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("sync_logs")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  businessId String?                        @db.NVarChar(36)
+  type       String                         @db.NVarChar(30)
+  title      String                         @db.NVarChar(255)
+  message    String                         @db.NVarChar(Max)
+  isRead     Boolean  @default(false)
+  reviewId   String?                        @db.NVarChar(36)
+  metadata   String?                        @db.NVarChar(Max)
+  createdAt  DateTime @default(now())
+
+  business Business? @relation("TenantNotifications", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([isRead])
+  @@index([type])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ============================================================
+// API REQUEST LOGS
+// ============================================================
+
+model ApiLog {
+  id          String   @id @default(cuid()) @db.NVarChar(36)
+  businessId  String?                        @db.NVarChar(36)
+  method      String                         @db.NVarChar(10)
+  endpoint    String                         @db.NVarChar(500)
+  statusCode  Int
+  duration    Float
+  ipAddress   String?                        @db.NVarChar(45)
+  userId      String?                        @db.NVarChar(36)
+  userAgent   String?                        @db.NVarChar(500)
+  requestBody String?                        @db.NVarChar(Max)
+  error       String?                        @db.NVarChar(Max)
+  createdAt   DateTime @default(now())
+
+  @@index([businessId])
+  @@index([statusCode])
+  @@index([createdAt])
+  @@map("api_logs")
+}
+
+// ============================================================
+// BUSINESS INFO (Legacy single-tenant)
+// ============================================================
+
+model BusinessInfo {
+  id          String   @id @default(cuid()) @db.NVarChar(36)
+  name        String                         @db.NVarChar(255)
+  address     String?                        @db.NVarChar(500)
+  phone       String?                        @db.NVarChar(50)
+  email       String?                        @db.NVarChar(255)
+  website     String?                        @db.NVarChar(500)
+  logoUrl     String?                        @db.NVarChar(500)
+  description String?                        @db.NVarChar(Max)
+  industry    String?                        @db.NVarChar(100)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("business_info")
+}
+
+// ============================================================
+// BUSINESS (= TENANT ROOT)
+// ============================================================
+
+model Business {
+  id             String    @id @default(cuid()) @db.NVarChar(36)
+  name           String                         @db.NVarChar(255)
+  slug           String    @unique              @db.NVarChar(255)
+  industry       String?                        @db.NVarChar(100)
+  ownerId        String                         @db.NVarChar(36)
+  logoUrl        String?                        @db.NVarChar(500)
+  isActive       Boolean   @default(true)
+  plan           String    @default("trial")    @db.NVarChar(50)
+  status         String    @default("trial")    @db.NVarChar(30)
+
+  // Contact & Location
+  phone          String?                        @db.NVarChar(50)
+  email          String?                        @db.NVarChar(255)
+  website        String?                        @db.NVarChar(500)
+  address        String?                        @db.NVarChar(500)
+  country        String?                        @db.NVarChar(100)
+  state          String?                        @db.NVarChar(100)
+  city           String?                        @db.NVarChar(100)
+  gstNumber      String?                        @db.NVarChar(50)
+  timezone       String    @default("UTC")      @db.NVarChar(100)
+  currency       String    @default("USD")      @db.NVarChar(10)
+  language       String    @default("en")       @db.NVarChar(10)
+  brandColor     String    @default("#6366f1")  @db.NVarChar(20)
+  theme          String    @default("light")    @db.NVarChar(20)
+
+  // Subscription dates
+  trialEndsAt    DateTime?
+  expiresAt      DateTime?
+  gracePeriodEnd DateTime?
+  suspendedAt    DateTime?
+  suspendReason  String?                        @db.NVarChar(500)
+
+  // Resource limits
+  maxHotels       Int       @default(1)
+  maxUsers        Int       @default(5)
+  maxRooms        Int       @default(50)
+  maxBookings     Int       @default(1000)
+  storageLimit    Int       @default(1024)
+  apiCallsLimit   Int       @default(10000)
+  smsCredits      Int       @default(0)
+  emailLimit      Int       @default(1000)
+  whatsappCredits Int       @default(0)
+  maxAiTokens     Int       @default(100000)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  owner       User  @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tenantUsers User[] @relation("TenantUsers")
+  locations        BusinessLocation[]
+  googleAccounts   GoogleAccount[]
+  teams            Team[]
+  subscriptions    Subscription[]
+  invoices         Invoice[]
+  templates        ReviewTemplate[]
+  scheduledReplies ScheduledReply[]
+  webhooks         Webhook[]
+  auditLogs        AuditLog[]
+  modules          TenantModule[]
+  apiConfigs       TenantApiConfig[]
+  tenantSettings   TenantSettings[]
+  reviews          Review[]           @relation("TenantReviews")
+  notifications    Notification[]     @relation("TenantNotifications")
+  syncLogs         SyncLog[]          @relation("TenantSyncLogs")
+  aiReplies        AiReplyHistory[]   @relation("TenantAiHistory")
+  legacySettings   Settings[]         @relation("LegacySettings")
+  legacyGoogleAuth GoogleAuth[]       @relation("LegacyGoogleAuth")
+
+  @@index([ownerId])
+  @@index([slug])
+  @@index([isActive])
+  @@index([status])
+  @@map("businesses")
+}
+
+// Need a back-relation on User for BusinessOwner
+// (User already defined above — Prisma handles this via named relations)
+
+// ============================================================
+// BUSINESS LOCATION
+// ============================================================
+
+model BusinessLocation {
+  id              String    @id @default(cuid()) @db.NVarChar(36)
+  businessId      String                         @db.NVarChar(36)
+  name            String                         @db.NVarChar(255)
+  address         String?                        @db.NVarChar(500)
+  placeId         String?                        @db.NVarChar(255)
+  googleAccountId String?                        @db.NVarChar(36)
+  timezone        String    @default("UTC")      @db.NVarChar(100)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([placeId])
+  @@map("business_locations")
+}
+
+// ============================================================
+// GOOGLE ACCOUNT (per business)
+// ============================================================
+
+model GoogleAccount {
+  id           String    @id @default(cuid()) @db.NVarChar(36)
+  businessId   String                         @db.NVarChar(36)
+  accountId    String?                        @db.NVarChar(255)
+  locationId   String?                        @db.NVarChar(255)
+  accessToken  String?                        @db.NVarChar(Max)
+  refreshToken String?                        @db.NVarChar(Max)
+  isConnected  Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@map("google_accounts")
+}
+
+// ============================================================
+// TEAM
+// ============================================================
+
+model Team {
+  id          String    @id @default(cuid()) @db.NVarChar(36)
+  businessId  String                         @db.NVarChar(36)
+  name        String                         @db.NVarChar(255)
+  description String?                        @db.NVarChar(Max)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  business Business     @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  members  TeamMember[]
+
+  @@index([businessId])
+  @@map("teams")
+}
+
+// ============================================================
+// TEAM MEMBER
+// ============================================================
+
+model TeamMember {
+  id        String    @id @default(cuid()) @db.NVarChar(36)
+  teamId    String                         @db.NVarChar(36)
+  userId    String                         @db.NVarChar(36)
+  role      String    @default("STAFF")    @db.NVarChar(20)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([teamId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+// ============================================================
+// SUBSCRIPTION PLAN
+// ============================================================
+
+model Plan {
+  id            String    @id @default(cuid()) @db.NVarChar(36)
+  name          String                         @db.NVarChar(100)
+  slug          String    @unique              @db.NVarChar(100)
+  price         Float     @default(0)
+  interval      String    @default("month")    @db.NVarChar(20)
+  features      String    @default("[]")       @db.NVarChar(Max)
+  reviewLimit   Int       @default(50)
+  locationLimit Int       @default(1)
+  userLimit     Int       @default(1)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  subscriptions Subscription[]
+
+  @@index([slug])
+  @@index([isActive])
+  @@map("plans")
+}
+
+// ============================================================
+// SUBSCRIPTION
+// ============================================================
+
+model Subscription {
+  id                   String    @id @default(cuid()) @db.NVarChar(36)
+  businessId           String                         @db.NVarChar(36)
+  planId               String                         @db.NVarChar(36)
+  status               String    @default("trial")    @db.NVarChar(30)
+  trialEndsAt          DateTime?
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  stripeCustomerId     String?                        @db.NVarChar(255)
+  stripeSubscriptionId String?                        @db.NVarChar(255)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  plan     Plan      @relation(fields: [planId], references: [id], onUpdate: Cascade)
+  invoices Invoice[]
+
+  @@index([businessId])
+  @@index([planId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+// ============================================================
+// INVOICE
+// ============================================================
+
+model Invoice {
+  id              String    @id @default(cuid()) @db.NVarChar(36)
+  subscriptionId  String                         @db.NVarChar(36)
+  businessId      String                         @db.NVarChar(36)
+  amount          Float     @default(0)
+  currency        String    @default("usd")      @db.NVarChar(10)
+  status          String    @default("pending")  @db.NVarChar(30)
+  stripeInvoiceId String?                        @db.NVarChar(255)
+  paidAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([subscriptionId])
+  @@index([businessId])
+  @@index([status])
+  @@map("invoices")
+}
+
+// ============================================================
+// REVIEW TEMPLATE
+// ============================================================
+
+model ReviewTemplate {
+  id         String    @id @default(cuid()) @db.NVarChar(36)
+  businessId String                         @db.NVarChar(36)
+  name       String                         @db.NVarChar(255)
+  tone       String    @default("professional") @db.NVarChar(50)
+  content    String                         @db.NVarChar(Max)
+  isDefault  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([isDefault])
+  @@map("review_templates")
+}
+
+// ============================================================
+// SCHEDULED REPLY
+// ============================================================
+
+model ScheduledReply {
+  id          String    @id @default(cuid()) @db.NVarChar(36)
+  reviewId    String                         @db.NVarChar(36)
+  businessId  String                         @db.NVarChar(36)
+  scheduledAt DateTime
+  content     String                         @db.NVarChar(Max)
+  status      String    @default("PENDING")  @db.NVarChar(20)
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([reviewId])
+  @@index([businessId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("scheduled_replies")
+}
+
+// ============================================================
+// WEBHOOK
+// ============================================================
+
+model Webhook {
+  id              String    @id @default(cuid()) @db.NVarChar(36)
+  businessId      String                         @db.NVarChar(36)
+  url             String                         @db.NVarChar(500)
+  events          String    @default("[]")       @db.NVarChar(Max)
+  secret          String?                        @db.NVarChar(255)
+  isActive        Boolean   @default(true)
+  lastTriggeredAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([isActive])
+  @@map("webhooks")
+}
+
+// ============================================================
+// USER SESSION
+// ============================================================
+
+model UserSession {
+  id         String    @id @default(cuid()) @db.NVarChar(36)
+  userId     String                         @db.NVarChar(36)
+  businessId String?                        @db.NVarChar(36)
+  token      String                         @db.NVarChar(Max)
+  deviceInfo String?                        @db.NVarChar(500)
+  ipAddress  String?                        @db.NVarChar(45)
+  expiresAt  DateTime
+  isRevoked  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([businessId])
+  @@index([isRevoked])
+  @@map("user_sessions")
+}
+
+// ============================================================
+// AUDIT LOG (Tenant-level actions)
+// ============================================================
+
+model AuditLog {
+  id         String    @id @default(cuid()) @db.NVarChar(36)
+  userId     String?                        @db.NVarChar(36)
+  businessId String?                        @db.NVarChar(36)
+  action     String                         @db.NVarChar(100)
+  entityType String                         @db.NVarChar(100)
+  entityId   String?                        @db.NVarChar(36)
+  oldValues  String?                        @db.NVarChar(Max)
+  newValues  String?                        @db.NVarChar(Max)
+  ipAddress  String?                        @db.NVarChar(45)
+  userAgent  String?                        @db.NVarChar(500)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([userId])
+  @@index([businessId])
+  @@index([action])
+  @@index([entityType])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

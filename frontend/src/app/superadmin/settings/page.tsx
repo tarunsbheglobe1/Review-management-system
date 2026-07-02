@@ -1,0 +1,204 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Settings, Save, Loader2, RefreshCw, Eye, EyeOff } from "lucide-react";
+import { superAdminApi } from "@/lib/api";
+import { toast } from "sonner";
+
+const SECTIONS = [
+  { id: "general",     label: "General"     },
+  { id: "security",    label: "Security"    },
+  { id: "google",      label: "Google OAuth"},
+  { id: "ai",          label: "AI Settings" },
+  { id: "branding",    label: "Branding"    },
+  { id: "billing",     label: "Billing"     },
+  { id: "maintenance", label: "Maintenance" },
+];
+
+const SECTION_FIELDS: Record<string, { key: string; label: string; type?: string; placeholder?: string }[]> = {
+  general: [
+    { key: "platformName",    label: "Platform Name",         placeholder: "eGlobe Reviews"   },
+    { key: "supportEmail",    label: "Support Email",         placeholder: "support@eglobe.com" },
+    { key: "supportPhone",    label: "Support Phone",         placeholder: "+91 98765 00000"   },
+    { key: "defaultTimezone", label: "Default Timezone",      placeholder: "Asia/Kolkata"      },
+    { key: "defaultCurrency", label: "Default Currency",      placeholder: "INR"               },
+    { key: "defaultLanguage", label: "Default Language",      placeholder: "en"                },
+  ],
+  security: [
+    { key: "maxLoginAttempts",     label: "Max Login Attempts",    placeholder: "5"  },
+    { key: "lockoutMinutes",       label: "Lockout Duration (min)", placeholder: "30" },
+    { key: "sessionTimeoutHours",  label: "Session Timeout (hrs)", placeholder: "24" },
+    { key: "requireMfa",           label: "Require MFA",           placeholder: "false" },
+    { key: "ipWhitelistEnabled",   label: "IP Whitelist Enabled",  placeholder: "false" },
+  ],
+  google: [
+    { key: "clientId",     label: "Google OAuth Client ID",     placeholder: "xxxx.apps.googleusercontent.com" },
+    { key: "clientSecret", label: "Google OAuth Client Secret", type: "password", placeholder: "GOCSPX-…" },
+    { key: "callbackUrl",  label: "OAuth Callback URL",         placeholder: "https://yourapp.com/api/google/callback" },
+    { key: "apiKey",       label: "Google Places API Key",      type: "password", placeholder: "AIzaSy…" },
+  ],
+  ai: [
+    { key: "provider",        label: "AI Provider",        placeholder: "openai"              },
+    { key: "model",           label: "Model",              placeholder: "gpt-4o-mini"         },
+    { key: "apiKey",          label: "API Key",            type: "password", placeholder: "sk-…" },
+    { key: "maxTokens",       label: "Max Tokens",         placeholder: "500"                 },
+    { key: "temperature",     label: "Temperature",        placeholder: "0.7"                 },
+    { key: "globalRateLimit", label: "Global Rate Limit/min", placeholder: "100"              },
+  ],
+  branding: [
+    { key: "logoUrl",     label: "Logo URL",     placeholder: "https://…/logo.png" },
+    { key: "primaryColor",label: "Primary Color", placeholder: "#7C3AED"           },
+    { key: "faviconUrl",  label: "Favicon URL",  placeholder: "https://…/fav.ico"  },
+    { key: "appName",     label: "App Name",     placeholder: "eGlobe Reviews"     },
+  ],
+  billing: [
+    { key: "currency",      label: "Billing Currency", placeholder: "USD"              },
+    { key: "taxRate",       label: "Tax Rate (%)",     placeholder: "18"               },
+    { key: "trialDays",     label: "Default Trial Days", placeholder: "14"             },
+    { key: "gatewayKey",    label: "Payment Gateway Key", type: "password", placeholder: "rzp_live_…" },
+  ],
+  maintenance: [
+    { key: "enabled",    label: "Maintenance Mode", placeholder: "false"                          },
+    { key: "message",    label: "Message",          placeholder: "We are under maintenance…"       },
+    { key: "allowedIps", label: "Allowed IPs",      placeholder: "127.0.0.1,::1 (comma-separated)" },
+  ],
+};
+
+function SettingField({ label, value, onChange, type = "text", placeholder }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string;
+}) {
+  const [show, setShow] = useState(false);
+  const isSecret = type === "password";
+  return (
+    <div>
+      <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
+      <div className="relative">
+        <input
+          type={isSecret && !show ? "password" : "text"}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-xl text-white text-sm placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition pr-10"
+        />
+        {isSecret && (
+          <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
+            {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  const [activeSection, setActiveSection] = useState("general");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [dirty, setDirty]   = useState(false);
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["sa-settings"],
+    queryFn: async () => (await superAdminApi.getSettings()).data.data,
+  });
+
+  useEffect(() => {
+    if (data?.settings) {
+      const flat: Record<string, string> = {};
+      Object.values(data.settings).forEach((section: any) => {
+        if (typeof section === "object" && section !== null) {
+          Object.entries(section).forEach(([k, v]) => {
+            flat[k] = String(v ?? "");
+          });
+        }
+      });
+      setValues(flat);
+      setDirty(false);
+    }
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const fields = SECTION_FIELDS[activeSection] ?? [];
+      const payload: Record<string, string> = {};
+      fields.forEach(f => { payload[f.key] = values[f.key] ?? ""; });
+      return superAdminApi.updateSettings(activeSection, payload);
+    },
+    onSuccess: () => { toast.success("Settings saved"); setDirty(false); refetch(); },
+    onError:   () => toast.error("Failed to save settings"),
+  });
+
+  const handleChange = (key: string, val: string) => {
+    setValues(v => ({ ...v, [key]: val }));
+    setDirty(true);
+  };
+
+  const fields = SECTION_FIELDS[activeSection] ?? [];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Global Settings</h1>
+          <p className="text-sm text-slate-400 mt-1">Platform-wide configuration</p>
+        </div>
+        <button onClick={() => refetch()} className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 hover:text-white transition">
+          <RefreshCw className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex gap-6">
+        {/* Sidebar */}
+        <div className="w-48 flex-shrink-0">
+          <nav className="space-y-0.5">
+            {SECTIONS.map(s => (
+              <button key={s.id} onClick={() => setActiveSection(s.id)}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  activeSection === s.id
+                    ? "bg-violet-600/20 text-violet-400 border border-violet-600/40"
+                    : "text-slate-400 hover:text-white hover:bg-slate-800"
+                }`}>
+                {s.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 bg-slate-800 border border-slate-700 rounded-2xl p-6">
+          {isLoading ? (
+            <div className="space-y-4">
+              {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 rounded-xl bg-slate-700 animate-pulse" />)}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between mb-5">
+                <h2 className="text-base font-semibold text-white">{SECTIONS.find(s => s.id === activeSection)?.label}</h2>
+                {dirty && (
+                  <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}
+                    className="flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition disabled:opacity-50">
+                    {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    Save
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                {fields.map(f => (
+                  <SettingField key={f.key} label={f.label} value={values[f.key] ?? ""} onChange={v => handleChange(f.key, v)}
+                    type={f.type} placeholder={f.placeholder} />
+                ))}
+              </div>
+              {dirty && (
+                <div className="mt-5 pt-4 border-t border-slate-700 flex justify-end">
+                  <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}
+                    className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition disabled:opacity-50 shadow">
+                    {saveMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : <><Save className="w-4 h-4" /> Save Changes</>}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
