@@ -17,7 +17,7 @@ interface EmailSettings {
 
 async function getTransporter(): Promise<Transporter | null> {
   try {
-    const settings = await prisma.settings.findUnique({ where: { section: "email" } });
+    const settings = await prisma.settings.findFirst({ where: { businessId: null, section: "email" } });
     if (!settings) return null;
 
     const cfg = JSON.parse(settings.data) as EmailSettings;
@@ -43,7 +43,7 @@ async function processJob(job: Job): Promise<void> {
     return;
   }
 
-  const settings = await prisma.settings.findUnique({ where: { section: "email" } });
+  const settings = await prisma.settings.findFirst({ where: { businessId: null, section: "email" } });
   const cfg: EmailSettings = settings ? JSON.parse(settings.data) : { fromName: "eGlobe Reviews", fromEmail: "noreply@eglobe.com" };
 
   if (type === "new-review-alert") {

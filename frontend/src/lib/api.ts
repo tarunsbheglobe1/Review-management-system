@@ -197,6 +197,45 @@ export const googleApi = {
   getLocations: (accountId: string) => api.get("/google/locations", { params: { accountId } }),
 };
 
+// Booking.com Integration API
+export const bookingComApi = {
+  getDashboard: (params?: { hotelId?: string }) => api.get("/booking/dashboard", { params }),
+  getReviews: (params?: Record<string, unknown>) => api.get("/booking/reviews", { params }),
+  getReview: (id: string) => api.get(`/booking/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/booking/reviews/${id}/reply`, { text }),
+  export: (format: "csv" | "xlsx" | "pdf", params?: Record<string, unknown>) =>
+    api.get("/booking/reviews/export", { params: { ...params, format }, responseType: "blob" }),
+  sync: (hotelId?: string) => api.post("/booking/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/booking/sync-logs", { params: hotelId ? { hotelId } : {} }),
+
+  getConfig: (hotelId: string) => api.get(`/booking/hotels/${hotelId}/config`),
+  saveConfig: (hotelId: string, data: Record<string, unknown>) => api.put(`/booking/hotels/${hotelId}/config`, data),
+  testConnection: (hotelId: string) => api.post(`/booking/hotels/${hotelId}/test-connection`),
+  enable: (hotelId: string) => api.post(`/booking/hotels/${hotelId}/enable`),
+  disable: (hotelId: string) => api.post(`/booking/hotels/${hotelId}/disable`),
+  getPropertyScore: (hotelId: string) => api.get(`/booking/hotels/${hotelId}/score`),
+  getIframe: (hotelId: string) => api.get(`/booking/hotels/${hotelId}/iframe`),
+  refreshReview: (id: string) => api.post(`/booking/reviews/${id}/refresh`),
+
+  getPropertyAccess: () => api.get("/booking/property-access"),
+  setPropertyAccess: (userId: string, hotelIds: string[]) => api.put(`/booking/property-access/${userId}`, { hotelIds }),
+};
+
+// Super Admin: Booking.com Integration Console
+export const superAdminBookingApi = {
+  getConnections: () => saApi.get("/superadmin/bookingcom"),
+  getConnection: (id: string) => saApi.get(`/superadmin/bookingcom/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/bookingcom/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/force-sync`),
+  resetCredentials: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/reset-credentials`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/bookingcom/reviews", { params }),
+  getAnyReview: (id: string) => saApi.get(`/superadmin/bookingcom/reviews/${id}`),
+  getAllProperties: () => saApi.get("/superadmin/bookingcom/properties"),
+};
+
 // Notifications API
 export const notificationsApi = {
   getAll: (params?: { page?: number; limit?: number; unreadOnly?: boolean }) =>

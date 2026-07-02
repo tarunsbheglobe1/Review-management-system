@@ -232,15 +232,15 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
   const locationId   = parts.slice(-2).join("/");
 
   // Persist to settings
-  const row  = await prisma.settings.findUnique({ where: { section: "google" } });
+  const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
   const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
   data.accountId  = accountId;
   data.locationId = locationId;
-  await prisma.settings.upsert({
-    where:  { section: "google" },
-    update: { data: JSON.stringify(data) },
-    create: { section: "google", data: JSON.stringify(data) },
-  });
+  if (row) {
+    await prisma.settings.update({ where: { id: row.id }, data: { data: JSON.stringify(data) } });
+  } else {
+    await prisma.settings.create({ data: { businessId: null, section: "google", data: JSON.stringify(data) } });
+  }
 
   logger.info(`Discover endpoint saved accountId=${accountId}, locationId=${locationId}`);
 

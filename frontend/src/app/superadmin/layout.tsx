@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Building2, Settings, FileText, LogOut,
   ChevronLeft, ChevronRight, Shield, Users, Activity,
-  AlertTriangle, ChevronDown, UserCog,
+  AlertTriangle, ChevronDown, UserCog, Globe2,
 } from "lucide-react";
 import { useSuperAdminStore } from "@/store/superAdminStore";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ const navItems = [
   { label: "Tenants",     href: "/superadmin/tenants",    icon: Building2 },
   { label: "Users",       href: "/superadmin/users",      icon: Users },
   { label: "Admins",      href: "/superadmin/admins",     icon: UserCog },
+  { label: "Booking.com", href: "/superadmin/bookingcom", icon: Globe2 },
   { label: "Audit Logs",  href: "/superadmin/audit",      icon: FileText },
   { label: "Settings",    href: "/superadmin/settings",   icon: Settings },
 ];

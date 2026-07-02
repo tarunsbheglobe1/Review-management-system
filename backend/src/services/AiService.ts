@@ -45,7 +45,7 @@ const TEMPLATES: Record<string, (d: { reviewerName: string; rating: number; busi
 
 export class AiService {
   static async getConfig(): Promise<AiConfig> {
-    const row = await prisma.settings.findUnique({ where: { section: "openai" } });
+    const row = await prisma.settings.findFirst({ where: { businessId: null, section: "openai" } });
     const s: Record<string, string> = row ? (JSON.parse(row.data) as Record<string, string>) : {};
 
     const provider = (s.provider as "openai" | "nvidia_nim") || "openai";
@@ -99,10 +99,10 @@ export class AiService {
         // Read manager/instructions from active property, fall back to business section
         let profileData: Record<string, string> = {};
         try {
-          const activeRow = await prisma.settings.findUnique({ where: { section: "active_property" } });
+          const activeRow = await prisma.settings.findFirst({ where: { businessId: null, section: "active_property" } });
           if (activeRow) {
             const { id } = JSON.parse(activeRow.data) as { id: string };
-            const propsRow = await prisma.settings.findUnique({ where: { section: "properties" } });
+            const propsRow = await prisma.settings.findFirst({ where: { businessId: null, section: "properties" } });
             if (propsRow) {
               const props = JSON.parse(propsRow.data) as Record<string, string>[];
               const active = props.find((p) => p.id === id);
@@ -111,7 +111,7 @@ export class AiService {
           }
         } catch { /* ignore */ }
         if (!profileData.managerName) {
-          const bizRow = await prisma.settings.findUnique({ where: { section: "business" } });
+          const bizRow = await prisma.settings.findFirst({ where: { businessId: null, section: "business" } });
           profileData = bizRow ? (JSON.parse(bizRow.data) as Record<string, string>) : {};
         }
         const customInstructions = profileData.aiInstructions ? `\n\nOperator instructions: ${profileData.aiInstructions}` : "";
@@ -153,10 +153,10 @@ export class AiService {
     // Try active property first, then fall back to legacy "business" section
     let biz: Record<string, string> = {};
     try {
-      const activeRow = await prisma.settings.findUnique({ where: { section: "active_property" } });
+      const activeRow = await prisma.settings.findFirst({ where: { businessId: null, section: "active_property" } });
       if (activeRow) {
         const { id } = JSON.parse(activeRow.data) as { id: string };
-        const propsRow = await prisma.settings.findUnique({ where: { section: "properties" } });
+        const propsRow = await prisma.settings.findFirst({ where: { businessId: null, section: "properties" } });
         if (propsRow) {
           const props = JSON.parse(propsRow.data) as Record<string, string>[];
           const active = props.find((p) => p.id === id);
@@ -166,7 +166,7 @@ export class AiService {
     } catch { /* ignore, fall through */ }
 
     if (!biz.name) {
-      const bizRow = await prisma.settings.findUnique({ where: { section: "business" } });
+      const bizRow = await prisma.settings.findFirst({ where: { businessId: null, section: "business" } });
       biz = bizRow ? (JSON.parse(bizRow.data) as Record<string, string>) : {};
     }
 

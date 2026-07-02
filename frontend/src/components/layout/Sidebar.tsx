@@ -17,6 +17,7 @@ import {
   ChevronDown,
   CheckCircle2,
   Plus,
+  Globe2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -36,6 +37,12 @@ const navItems = [
       { label: "Analytics",   href: "/analytics",   icon: BarChart3 },
       { label: "Automation",  href: "/automation",  icon: Bot },
       { label: "Properties",  href: "/properties",  icon: Building2 },
+    ],
+  },
+  {
+    group: "OTA",
+    items: [
+      { label: "Booking.com", href: "/ota/booking", icon: Globe2 },
     ],
   },
   {

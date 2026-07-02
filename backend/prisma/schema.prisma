@@ -103,6 +103,7 @@ model User {
 
   business        Business? @relation("TenantUsers", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   ownedBusinesses Business[] @relation("BusinessOwner")
+  propertyAccess  UserPropertyAccess[] @relation("UserPropertyAccessUser")
 
   @@index([email])
   @@index([isActive])
@@ -491,6 +492,13 @@ model Business {
   legacySettings   Settings[]         @relation("LegacySettings")
   legacyGoogleAuth GoogleAuth[]       @relation("LegacyGoogleAuth")
 
+  bookingHotelConfigs BookingComHotelConfig[]  @relation("TenantBookingConfigs")
+  bookingReviews      BookingComReview[]       @relation("TenantBookingReviews")
+  bookingSyncLogs     BookingComSyncLog[]      @relation("TenantBookingSyncLogs")
+  bookingReviewLogs   BookingComReviewLog[]    @relation("TenantBookingReviewLogs")
+  bookingPropertyScores BookingComPropertyScore[] @relation("TenantBookingPropertyScores")
+  userPropertyAccess    UserPropertyAccess[]      @relation("TenantUserPropertyAccess")
+
   @@index([ownerId])
   @@index([slug])
   @@index([isActive])
@@ -785,4 +793,188 @@ model AuditLog {
   @@index([entityType])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ============================================================
+// BOOKING.COM INTEGRATION (Multi-Tenant, per-Hotel)
+// ============================================================
+
+// Per-tenant, per-hotel Booking.com API configuration & credentials.
+// Credentials are AES-256-GCM encrypted before being written to
+// `credentialsEncrypted` — see backend/src/modules/bookingcom/utils/encryption.ts.
+model BookingComHotelConfig {
+  id                    String    @id @default(cuid())              @db.NVarChar(36)
+  businessId            String                                      @db.NVarChar(36)
+  hotelId               String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  bookingHotelId        String                                      @db.NVarChar(100)  // Booking.com's own property id
+  username              String?                                     @db.NVarChar(255)  // machine account username
+  credentialsEncrypted  String?                                     @db.NVarChar(Max)  // AES-256-GCM JSON blob (username+password/secret)
+  environment           String    @default("production")            @db.NVarChar(20)   // label only — Booking.com Review API has a single base URL
+  apiBaseUrl            String?                                     @db.NVarChar(500)  // defaults to https://supply-xml.booking.com
+  apiEnabled            Boolean   @default(false)
+  autoSyncEnabled       Boolean   @default(false)
+  reviewSyncEnabled     Boolean   @default(true)
+  replyEnabled          Boolean   @default(true)
+  syncCursor            String?                                     @db.NVarChar(Max)  // last `next_page` URL seen, for diagnostics — resumption uses lastSuccessfulSyncAt as from_date
+  lastSyncAt            DateTime?
+  lastSuccessfulSyncAt  DateTime?
+  lastError             String?                                     @db.NVarChar(Max)
+  healthStatus          String?                                     @db.NVarChar(20)   // healthy | degraded | error
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantBookingConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@map("bookingcom_hotel_configs")
+}
+
+// Guest reviews imported from the Booking.com Guest Review API.
+// Field names mirror the official API response (content.*, scoring.*, reviewer.*).
+model BookingComReview {
+  id                   String    @id @default(cuid())     @db.NVarChar(36)
+  businessId           String                             @db.NVarChar(36)
+  hotelId              String                             @db.NVarChar(36)
+  bookingHotelId       String                             @db.NVarChar(100)
+  reviewId             String                             @db.NVarChar(255) // Booking.com review_id
+  reservationId        String?                            @db.NVarChar(255) // reservation_id
+  guestName            String                             @db.NVarChar(255) // reviewer.name
+  countryCode          String?                            @db.NVarChar(10)  // reviewer.country_code
+  languageCode         String?                            @db.NVarChar(10)  // content.language_code
+  isGenius             Boolean   @default(false)                            // reviewer.is_genius
+  headline             String?                            @db.NVarChar(500) // content.headline
+  positiveReview       String?                            @db.NVarChar(Max) // content.positive
+  negativeReview       String?                            @db.NVarChar(Max) // content.negative
+  overallScore         Float                                                // scoring.review_score (0-10)
+  cleanScore           Float?                                               // scoring.clean
+  facilitiesScore      Float?                                               // scoring.facilities
+  locationScore        Float?                                               // scoring.location
+  servicesScore        Float?                                               // scoring.services
+  staffScore           Float?                                               // scoring.staff
+  valueScore           Float?                                               // scoring.value
+  createdTimestamp     DateTime                                             // Booking.com created_timestamp
+  lastChangedTimestamp DateTime                                             // Booking.com last_change_timestamp
+  replyText            String?                            @db.NVarChar(Max)
+  replyTimestamp       DateTime?
+  isReplied            Boolean   @default(false)
+  rawApiResponse       String?                            @db.NVarChar(Max) // full raw review JSON, for audit/debug
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  lastSyncedAt          DateTime  @default(now())
+
+  business Business             @relation("TenantBookingReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  logs     BookingComReviewLog[]
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([reviewId])
+  @@index([createdTimestamp])
+  @@index([overallScore])
+  @@map("bookingcom_reviews")
+}
+
+// Cached property-level review scores from GET /review-api/properties/{Hotel_ID}/score
+model BookingComPropertyScore {
+  id              String   @id @default(cuid())  @db.NVarChar(36)
+  businessId      String                          @db.NVarChar(36)
+  hotelId         String                          @db.NVarChar(36)
+  bookingHotelId  String                          @db.NVarChar(100)
+  overallScore    Float    @default(0)
+  reviewCount     Int      @default(0)
+  cleanScore      Float?
+  facilitiesScore Float?
+  comfortScore    Float?
+  locationScore   Float?
+  servicesScore   Float?
+  staffScore      Float?
+  valueScore      Float?
+  lastUpdated     DateTime @default(now())
+
+  business Business @relation("TenantBookingPropertyScores", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@map("bookingcom_property_scores")
+}
+
+// ============================================================
+// PER-USER PROPERTY ACCESS
+// ============================================================
+
+// Grants a non-OWNER tenant user (ADMIN/MANAGER/RECEPTION) visibility into a
+// specific property/hotel. OWNER users always see every property in their
+// tenant and never need rows here. Enforced in the Booking.com module's
+// routes (dashboard/reviews/config/sync) — see bookingAccessControl.ts.
+model UserPropertyAccess {
+  id         String   @id @default(cuid()) @db.NVarChar(36)
+  userId     String                        @db.NVarChar(36)
+  businessId String                        @db.NVarChar(36)
+  hotelId    String                        @db.NVarChar(36) // internal property id (Settings "properties" blob)
+  createdAt  DateTime @default(now())
+
+  user     User     @relation("UserPropertyAccessUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  business Business @relation("TenantUserPropertyAccess", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([userId, hotelId])
+  @@index([userId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@map("user_property_access")
+}
+
+// One row per sync run (cron/manual/retry), scoped to a tenant+hotel.
+model BookingComSyncLog {
+  id              String    @id @default(cuid())          @db.NVarChar(36)
+  businessId      String                                  @db.NVarChar(36)
+  hotelId         String                                  @db.NVarChar(36)
+  status          String                                  @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy     String    @default("cron")               @db.NVarChar(50) // cron | manual | retry
+  reviewsFetched  Int       @default(0)
+  newReviews      Int       @default(0)
+  updatedReviews  Int       @default(0)
+  failedReviews   Int       @default(0)
+  startedAt       DateTime  @default(now())
+  completedAt     DateTime?
+  duration        Float?
+  errorMessage    String?                                 @db.NVarChar(Max)
+  retryCount      Int       @default(0)
+
+  business Business @relation("TenantBookingSyncLogs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("bookingcom_sync_logs")
+}
+
+// Per-review event trail — feeds the Review Details page's Sync History /
+// Audit Log / API Response sections, and the LOGGING requirements
+// (imported, updated, reply submitted/failed, synced, auth failed).
+model BookingComReviewLog {
+  id              String    @id @default(cuid())          @db.NVarChar(36)
+  reviewId        String                                  @db.NVarChar(36)
+  businessId      String                                  @db.NVarChar(36)
+  hotelId         String                                  @db.NVarChar(36)
+  event           String                                  @db.NVarChar(30) // IMPORTED | UPDATED | REPLY_SUBMITTED | REPLY_FAILED | SYNCED | AUTH_FAILED
+  message         String?                                 @db.NVarChar(Max)
+  requestPayload  String?                                 @db.NVarChar(Max)
+  responsePayload String?                                 @db.NVarChar(Max)
+  success         Boolean   @default(true)
+  userId          String?                                 @db.NVarChar(36)
+  createdAt       DateTime  @default(now())
+
+  review   BookingComReview @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  business Business         @relation("TenantBookingReviewLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([event])
+  @@index([createdAt])
+  @@map("bookingcom_review_logs")
 }

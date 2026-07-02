@@ -1,8 +1,11 @@
-import { Queue } from "bullmq";
+import { Queue, ConnectionOptions } from "bullmq";
 import { redis } from "./redis";
 import { logger } from "../utils/logger";
 
-const connection = redis;
+// bullmq bundles its own ioredis type copy, which structurally diverges from
+// the standalone `ioredis` package's `Redis` class at the TS level even
+// though it's the same client at runtime — cast to bridge the two.
+const connection = redis as unknown as ConnectionOptions;
 
 function createQueue(name: string): Queue {
   const q = new Queue(name, { connection });
@@ -16,3 +19,4 @@ export const reviewSyncQueue = createQueue("review-sync");
 export const emailQueue = createQueue("email");
 export const notificationQueue = createQueue("notification");
 export const aiReplyQueue = createQueue("ai-reply");
+export const bookingSyncQueue = createQueue("booking-sync");

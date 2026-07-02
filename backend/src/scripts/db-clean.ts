@@ -95,11 +95,12 @@ async function main() {
     };
 
     for (const [section, defaults] of Object.entries(BLANK_DEFAULTS)) {
-      await prisma.settings.upsert({
-        where:  { section },
-        create: { section, data: JSON.stringify(defaults) },
-        update: { data: JSON.stringify(defaults) },
-      });
+      const existing = await prisma.settings.findFirst({ where: { businessId: null, section } });
+      if (existing) {
+        await prisma.settings.update({ where: { id: existing.id }, data: { data: JSON.stringify(defaults) } });
+      } else {
+        await prisma.settings.create({ data: { businessId: null, section, data: JSON.stringify(defaults) } });
+      }
     }
     console.log("🔄  Settings           — reset to blank (configure in Settings page)");
 

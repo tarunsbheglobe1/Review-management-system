@@ -21,7 +21,7 @@ const generateSchema = z.object({
 
 /** Read a settings section from DB, return parsed JSON or {} */
 async function getSettingsSection(section: string): Promise<Record<string, string>> {
-  const row = await prisma.settings.findUnique({ where: { section } });
+  const row = await prisma.settings.findFirst({ where: { businessId: null, section } });
   return row ? (JSON.parse(row.data) as Record<string, string>) : {};
 }
 

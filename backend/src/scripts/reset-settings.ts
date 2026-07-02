@@ -20,11 +20,12 @@ async function main() {
     name: "", address: "", phone: "", email: "",
     website: "", industry: "hotel", description: "",
   });
-  await prisma.settings.upsert({
-    where:  { section: "business" },
-    create: { section: "business", data: blankBusiness },
-    update: { data: blankBusiness },
-  });
+  const existingBusiness = await prisma.settings.findFirst({ where: { businessId: null, section: "business" } });
+  if (existingBusiness) {
+    await prisma.settings.update({ where: { id: existingBusiness.id }, data: { data: blankBusiness } });
+  } else {
+    await prisma.settings.create({ data: { businessId: null, section: "business", data: blankBusiness } });
+  }
   console.log("✅ Business settings → cleared");
 
   // ── 2. Reset businessInfo table to blank ──────────────────
@@ -34,7 +35,7 @@ async function main() {
   console.log("✅ BusinessInfo table → cleared");
 
   // ── 3. Ensure google settings start with isConnected=false ─
-  const googleRow = await prisma.settings.findUnique({ where: { section: "google" } });
+  const googleRow = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
   if (googleRow) {
     const googleData = JSON.parse(googleRow.data) as Record<string, unknown>;
     // Only clear if apiKey is the old placeholder, never if the user set a real key
@@ -47,7 +48,7 @@ async function main() {
       googleData.locationId  = googleData.locationId  ?? "";
       googleData.isConnected = false;
       await prisma.settings.update({
-        where: { section: "google" },
+        where: { id: googleRow.id },
         data:  { data: JSON.stringify(googleData) },
       });
       console.log("✅ Google settings → cleared (API keys blanked)");
@@ -57,13 +58,13 @@ async function main() {
   }
 
   // ── 4. Ensure openai settings have blank apiKey ────────────
-  const openaiRow = await prisma.settings.findUnique({ where: { section: "openai" } });
+  const openaiRow = await prisma.settings.findFirst({ where: { businessId: null, section: "openai" } });
   if (openaiRow) {
     const openaiData = JSON.parse(openaiRow.data) as Record<string, unknown>;
     if (!openaiData.apiKey || String(openaiData.apiKey).includes("masked")) {
       openaiData.apiKey = "";
       await prisma.settings.update({
-        where: { section: "openai" },
+        where: { id: openaiRow.id },
         data:  { data: JSON.stringify(openaiData) },
       });
       console.log("✅ OpenAI settings → API key cleared");

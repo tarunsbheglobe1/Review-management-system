@@ -130,7 +130,7 @@ async function retryFailed(_job: Job): Promise<void> {
 }
 
 export function startReviewSyncWorker(): Worker {
-  const worker = new Worker("review-sync", processJob, { connection: redis });
+  const worker = new Worker("review-sync", processJob, { connection: redis as any });
 
   worker.on("completed", (job) => {
     logger.info(`[reviewSync] Job ${job.id} completed`);

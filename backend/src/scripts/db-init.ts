@@ -59,11 +59,10 @@ export async function runDbInit(): Promise<void> {
     };
 
     for (const section of sections) {
-      await prisma.settings.upsert({
-        where:  { section },
-        create: { section, data: JSON.stringify(defaults[section]) },
-        update: {},  // don't overwrite existing settings
-      });
+      const existing = await prisma.settings.findFirst({ where: { businessId: null, section } });
+      if (!existing) {
+        await prisma.settings.create({ data: { businessId: null, section, data: JSON.stringify(defaults[section]) } });
+      }
     }
     console.log("✅ Default settings initialised");
 

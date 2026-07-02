@@ -9,6 +9,8 @@ import { runDbInit } from "./scripts/db-init";
 import { seedSuperAdmin } from "./scripts/seedSuperAdmin";
 import { initReviewsGateway } from "./gateways/reviews.gateway";
 import { startReviewSyncWorker } from "./workers/reviewSync.worker";
+import { startBookingSyncWorker } from "./modules/bookingcom/scheduler/bookingSyncWorker";
+import { startBookingSyncScheduler } from "./modules/bookingcom/scheduler/bookingSyncScheduler";
 import { isRedisAvailable } from "./lib/redis";
 
 const PORT = process.env.PORT || 4000;
@@ -41,6 +43,7 @@ runDbInit()
     try {
       if (await isRedisAvailable()) {
         startReviewSyncWorker();
+        startBookingSyncWorker();
         logger.info("🗂️  BullMQ workers started");
       } else {
         logger.warn("⚠️  BullMQ workers skipped — Redis is unavailable");
@@ -61,6 +64,12 @@ runDbInit()
         logger.info("⏰ Background sync job started");
       } catch (err) {
         logger.warn("⚠️  Sync job failed to start:", String(err));
+      }
+
+      try {
+        startBookingSyncScheduler();
+      } catch (err) {
+        logger.warn("⚠️  Booking.com sync scheduler failed to start:", String(err));
       }
     });
 

@@ -80,7 +80,7 @@ export class GoogleService {
 
   /** Read Google credentials from the settings table, falling back to env vars */
   static async getCredentials(): Promise<GoogleCredentials> {
-    const row  = await prisma.settings.findUnique({ where: { section: "google" } });
+    const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
     const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
 
     return {
@@ -248,15 +248,15 @@ export class GoogleService {
 
   /** Persist auto-discovered accountId and locationId to the settings table */
   private static async saveDiscoveredCredentials(accountId: string, locationId: string): Promise<void> {
-    const row  = await prisma.settings.findUnique({ where: { section: "google" } });
+    const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
     const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
     data.accountId  = accountId;
     data.locationId = locationId;
-    await prisma.settings.upsert({
-      where:  { section: "google" },
-      update: { data: JSON.stringify(data) },
-      create: { section: "google", data: JSON.stringify(data) },
-    });
+    if (row) {
+      await prisma.settings.update({ where: { id: row.id }, data: { data: JSON.stringify(data) } });
+    } else {
+      await prisma.settings.create({ data: { businessId: null, section: "google", data: JSON.stringify(data) } });
+    }
     logger.info(`Saved discovered credentials — accountId: ${accountId}, locationId: ${locationId}`);
   }
 

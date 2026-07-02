@@ -15,7 +15,9 @@
     "db:reset-settings": "tsx src/scripts/reset-settings.ts",
     "db:clean": "tsx src/scripts/db-clean.ts",
     "db:fresh": "npm run db:reset && npm run db:push && npm run db:init",
-    "setup": "npm run db:push && npm run db:init"
+    "setup": "npm run db:push && npm run db:init",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
@@ -27,6 +29,7 @@
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
     "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
     "express-validator": "^7.2.1",
@@ -38,6 +41,7 @@
     "node-cron": "^3.0.3",
     "nodemailer": "^8.0.7",
     "openai": "^4.76.2",
+    "pdfkit": "^0.19.1",
     "socket.io": "^4.8.3",
     "stripe": "^22.1.1",
     "swagger-jsdoc": "^6.2.8",
@@ -57,10 +61,14 @@
     "@types/node": "^22.10.2",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^8.0.0",
+    "@types/pdfkit": "^0.17.6",
+    "@types/supertest": "^7.2.0",
     "@types/swagger-jsdoc": "^6.0.4",
     "@types/swagger-ui-express": "^4.1.8",
     "prisma": "^5.22.0",
+    "supertest": "^7.2.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.9"
   }
 }
