@@ -9,17 +9,37 @@ import * as syncLogRepo from "../repositories/bookingSyncLogRepository";
 import * as scoreRepo from "../repositories/bookingPropertyScoreRepository";
 import { SyncResult } from "../entities/booking.entities";
 import { scoreToStarBucket } from "../utils/mapper";
+import { AiService } from "../../../services/AiService";
+import { isScoreOnlyReview } from "../validators/booking.validators";
 
 const NEGATIVE_STAR_THRESHOLD = 2; // 1-5 star bucket
-const MAX_PAGES_PER_RUN = 100; // hard cap so a runaway cursor chain can't loop forever
+const MAX_PAGES_PER_RUN = 200; // hard cap so a runaway cursor chain can't loop forever (200 * 50 = 10,000 reviews/run)
 const FIRST_SYNC_LOOKBACK_DAYS = 365;
+const FULL_SYNC_LOOKBACK_DAYS = 3650; // "Sync All Reviews" — re-fetch complete history, ~10 years back
 
 export async function syncHotel(
   businessId: string,
   hotelId: string,
   triggeredBy: "cron" | "manual" | "retry" = "manual",
+  options: { fullResync?: boolean } = {},
 ): Promise<SyncResult> {
   const start = Date.now();
+
+  const alreadyRunning = await syncLogRepo.findActiveForHotel(businessId, hotelId);
+  if (alreadyRunning) {
+    return {
+      status: "FAILED",
+      hotelId,
+      reviewsFetched: 0,
+      newReviews: 0,
+      updatedReviews: 0,
+      failedReviews: 0,
+      pagesFetched: 0,
+      duration: 0,
+      error: "A sync is already in progress for this hotel — wait for it to finish before starting another.",
+    };
+  }
+
   const syncLog = await syncLogRepo.startSyncLog(businessId, hotelId, triggeredBy);
 
   let fetched = 0;
@@ -33,9 +53,10 @@ export async function syncHotel(
     const auth = await resolveAuth(businessId, hotelId);
     const config = await configRepo.findByHotel(businessId, hotelId);
 
-    const fromDate = config?.lastSuccessfulSyncAt
+    const lookbackDays = options.fullResync ? FULL_SYNC_LOOKBACK_DAYS : FIRST_SYNC_LOOKBACK_DAYS;
+    const fromDate = !options.fullResync && config?.lastSuccessfulSyncAt
       ? config.lastSuccessfulSyncAt.toISOString().slice(0, 10)
-      : new Date(Date.now() - FIRST_SYNC_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      : new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
     let response = await apiClient.fetchReviews(auth, { from_date: fromDate, limit: 50 });
     pages += 1;
@@ -60,6 +81,22 @@ export async function syncHotel(
               responsePayload: raw,
             });
             await notifyNewReview(businessId, review.id, review.guestName, review.overallScore);
+
+            // Auto-generate AI reply suggestion in background (fire-and-forget) —
+            // same mechanism Google reviews use, see AiService.autoGenerateForReview.
+            // Skipped for score-only reviews since Booking.com's Reply API rejects
+            // replies to those anyway (see isScoreOnlyReview) — no point drafting one.
+            if (!isScoreOnlyReview(review.positiveReview, review.negativeReview)) {
+              const reviewText = [review.positiveReview, review.negativeReview].filter(Boolean).join("\n\n");
+              AiService.autoGenerateForReview(
+                businessId,
+                review.id,
+                reviewText,
+                scoreToStarBucket(review.overallScore),
+                review.guestName,
+                { channel: "booking", alreadyReplied: review.isReplied },
+              ).catch(() => { /* non-critical */ });
+            }
           } else if (outcome === "updated") {
             updated += 1;
             await syncLogRepo.logReviewEvent({
@@ -76,6 +113,8 @@ export async function syncHotel(
           logger.error(`[bookingcom] Failed to upsert review ${raw.review_id} for hotel ${hotelId}:`, reviewErr);
         }
       }
+
+      await syncLogRepo.updateProgress(syncLog.id, { reviewsFetched: fetched, newReviews: created, updatedReviews: updated, failedReviews: failed, pagesFetched: pages });
 
       lastCursor = response.meta?.next_page ?? null;
       if (!lastCursor || pages >= MAX_PAGES_PER_RUN) break;

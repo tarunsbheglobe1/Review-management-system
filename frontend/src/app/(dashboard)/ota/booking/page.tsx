@@ -5,23 +5,23 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   Globe2, Star, MessageSquare, TrendingUp, RefreshCw, Settings,
-  ThumbsUp, ThumbsDown, Loader2, ListChecks, MonitorPlay,
+  ThumbsUp, ThumbsDown, Loader2, ListChecks, MonitorPlay, ChevronDown,
 } from "lucide-react";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar, PieChart, Pie, Cell,
 } from "recharts";
 import { bookingComApi, propertiesApi } from "@/lib/api";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useBookingSync } from "@/lib/useBookingSync";
+import { BookingSyncProgress } from "@/components/ui/BookingSyncProgress";
 
 interface Property { id: string; name: string; }
 
 const COLORS = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b", "#ef4444", "#06b6d4"];
 
 export default function BookingDashboardPage() {
-  const qc = useQueryClient();
   const [hotelId, setHotelId] = useState<string>("");
+  const [showSyncMenu, setShowSyncMenu] = useState(false);
 
   const { data: propData } = useQuery({
     queryKey: ["properties"],
@@ -35,14 +35,7 @@ export default function BookingDashboardPage() {
     staleTime: 30_000,
   });
 
-  const syncMutation = useMutation({
-    mutationFn: () => bookingComApi.sync(hotelId || undefined),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["booking-dashboard"] });
-      toast.success("Booking.com sync triggered");
-    },
-    onError: (err: any) => toast.error(err?.response?.data?.error || "Sync failed"),
-  });
+  const { syncLatest, syncAll, isTriggering, isSyncing, progress } = useBookingSync(hotelId || undefined, [["booking-dashboard"]]);
 
   const starData = data
     ? ["5", "4", "3", "2", "1"].map((s) => ({ star: `${s}★`, count: data.starBuckets[s] ?? 0 }))
@@ -77,16 +70,41 @@ export default function BookingDashboardPage() {
           <Link href="/ota/booking/settings" className="px-3 py-2 rounded-xl border border-border text-sm font-medium hover:bg-muted transition flex items-center gap-1.5">
             <Settings className="w-4 h-4" /> Settings
           </Link>
-          <button
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-medium hover:opacity-90 disabled:opacity-60 transition shadow-md"
-          >
-            {syncMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {syncMutation.isPending ? "Syncing…" : "Sync Now"}
-          </button>
+          <div className="relative">
+            <div className="inline-flex rounded-xl overflow-hidden shadow-md">
+              <button
+                onClick={syncLatest}
+                disabled={isTriggering || isSyncing}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-medium hover:opacity-90 disabled:opacity-60 transition"
+              >
+                {isTriggering || isSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                {isSyncing ? "Syncing…" : "Sync Latest"}
+              </button>
+              <button
+                onClick={() => setShowSyncMenu((v) => !v)}
+                disabled={isTriggering || isSyncing}
+                className="px-2 bg-gradient-to-r from-blue-600 to-violet-600 text-white border-l border-white/20 hover:opacity-90 disabled:opacity-60 transition"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+            {showSyncMenu && (
+              <div className="absolute right-0 mt-1 w-64 bg-popover border border-border rounded-xl shadow-lg z-10 overflow-hidden">
+                <button onClick={() => { setShowSyncMenu(false); syncLatest(); }} className="block w-full text-left px-4 py-2.5 text-sm hover:bg-accent">
+                  <span className="font-medium">Sync Latest</span>
+                  <p className="text-xs text-muted-foreground">Only reviews newer than the last sync</p>
+                </button>
+                <button onClick={() => { setShowSyncMenu(false); syncAll(); }} className="block w-full text-left px-4 py-2.5 text-sm hover:bg-accent border-t border-border">
+                  <span className="font-medium">Sync All Reviews</span>
+                  <p className="text-xs text-muted-foreground">Re-fetch the complete review history</p>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {isSyncing && <BookingSyncProgress progress={progress} />}
 
       {isLoading || !data ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">

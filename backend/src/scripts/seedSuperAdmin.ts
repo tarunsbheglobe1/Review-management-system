@@ -8,9 +8,9 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
 
-const DEFAULT_SA_EMAIL    = process.env.SA_EMAIL    || "superadmin@eglobe.com";
-const DEFAULT_SA_PASSWORD = process.env.SA_PASSWORD || "SuperAdmin@2025!";
-const DEFAULT_SA_NAME     = process.env.SA_NAME     || "Super Admin";
+const DEFAULT_SA_EMAIL    = process.env.SA_EMAIL    || "tarun@eglobe.com";
+const DEFAULT_SA_PASSWORD = process.env.SA_PASSWORD || "tarun123";
+const DEFAULT_SA_NAME     = process.env.SA_NAME     || "Tarun";
 
 export async function seedSuperAdmin(): Promise<void> {
   try {

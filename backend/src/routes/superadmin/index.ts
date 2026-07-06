@@ -7,6 +7,13 @@ import auditRoutes        from "./audit";
 import placesRoutes       from "./places";
 import adminsRoutes       from "./admins";
 import bookingcomRoutes   from "./bookingcom";
+import expediaRoutes      from "./expedia";
+import agodaRoutes        from "./agoda";
+import airbnbRoutes       from "./airbnb";
+import tripcomRoutes      from "./tripcom";
+import hostelworldRoutes  from "./hostelworld";
+import hotelbedsRoutes    from "./hotelbeds";
+import travelokaRoutes    from "./traveloka";
 
 const router = Router();
 
@@ -18,5 +25,12 @@ router.use("/audit",     auditRoutes);
 router.use("/places",    placesRoutes);
 router.use("/admins",    adminsRoutes);
 router.use("/bookingcom", bookingcomRoutes);
+router.use("/expedia",   expediaRoutes);
+router.use("/agoda",       agodaRoutes);
+router.use("/airbnb",      airbnbRoutes);
+router.use("/tripcom",     tripcomRoutes);
+router.use("/hostelworld", hostelworldRoutes);
+router.use("/hotelbeds",   hotelbedsRoutes);
+router.use("/traveloka",   travelokaRoutes);
 
 export default router;

@@ -27,8 +27,10 @@ export const useSuperAdminStore = create<SuperAdminStore>()(
       isAuthenticated: false,
 
       login: (token, admin) => {
+        // No `expires` — a session cookie, cleared when the browser closes.
+        // The token itself is valid for 12h (see signSuperAdminToken), so it
+        // survives page refreshes within the same browser session.
         Cookies.set("sa_token", token, {
-          expires: 0.5, // 12 hours
           secure:  window.location.protocol === "https:",
           sameSite: "lax",
         });

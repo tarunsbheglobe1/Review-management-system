@@ -1,6 +1,15 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
+import { PropertyService } from "./PropertyService";
+import * as bookingConfigRepo from "../modules/bookingcom/repositories/bookingConfigRepository";
+
+export class TenantCreationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TenantCreationError";
+  }
+}
 
 export interface CreateTenantInput {
   // Step 1: Company info
@@ -10,6 +19,13 @@ export interface CreateTenantInput {
   password?: string;
   phone?: string;
   gstNumber?: string;
+  placeId?: string;
+  // Booking.com's own property id (not our internal property id) — optional at
+  // creation time; when set, a default Property + hotel config row are created
+  // so the tenant is ready to sync immediately, using the platform's default
+  // machine account (Global Settings → Booking.com) unless overridden later on
+  // the tenant's own configuration screen.
+  bookingHotelId?: string;
   country?: string;
   state?: string;
   city?: string;
@@ -75,6 +91,22 @@ export class TenantService {
   }
 
   static async createTenant(input: CreateTenantInput): Promise<{ business: any; owner: any; password: string }> {
+    // Validate the optional Booking Hotel ID *before* creating anything else.
+    // bookingHotelId is globally unique (active or soft-deleted) — a brand
+    // new tenant can never legitimately revive someone else's row, so any
+    // match here is a hard conflict. Checking this first avoids the previous
+    // failure mode: a raw Prisma unique-constraint crash after the user,
+    // business, and modules had already been created, leaving an orphaned
+    // half-provisioned tenant with no tenantSettings/subscription.
+    if (input.bookingHotelId?.trim()) {
+      const hotelId = input.bookingHotelId.trim();
+      const activeDuplicate = await bookingConfigRepo.findByBookingHotelId(hotelId);
+      const deletedDuplicate = activeDuplicate ? null : await bookingConfigRepo.findDeletedByBookingHotelId(hotelId);
+      if (activeDuplicate || deletedDuplicate) {
+        throw new TenantCreationError(`Booking.com Hotel ID "${hotelId}" is already connected to another tenant.`);
+      }
+    }
+
     const plainPassword = input.password || TenantService.generateSecurePassword();
     const hashedPassword = await bcrypt.hash(plainPassword, 12);
     const slug = await TenantService.makeSlugUnique(TenantService.generateSlug(input.companyName));
@@ -109,6 +141,7 @@ export class TenantService {
         state:          input.state,
         city:           input.city,
         gstNumber:      input.gstNumber,
+        placeId:        input.placeId,
         logoUrl:        input.logoUrl,
         timezone:       input.timezone || "UTC",
         currency:       input.currency || "USD",
@@ -138,7 +171,7 @@ export class TenantService {
     });
 
     // Enable default modules
-    const modulesToEnable = input.modules?.length ? input.modules : DEFAULT_MODULES;
+    const modulesToEnable = [...new Set(input.modules?.length ? input.modules : DEFAULT_MODULES)];
     if (modulesToEnable.length > 0) {
       await prisma.tenantModule.createMany({
         data: modulesToEnable.map((module) => ({
@@ -146,20 +179,37 @@ export class TenantService {
           module,
           isEnabled:  true,
         })),
-        skipDuplicates: true,
       });
     }
 
     // Create API configs if provided
     if (input.apis?.length) {
+      const seenProviders = new Set<string>();
+      const uniqueApis = input.apis.filter((api) => {
+        if (seenProviders.has(api.provider)) return false;
+        seenProviders.add(api.provider);
+        return true;
+      });
       await prisma.tenantApiConfig.createMany({
-        data: input.apis.map((api) => ({
+        data: uniqueApis.map((api) => ({
           businessId:  business.id,
           provider:    api.provider,
           isEnabled:   api.isEnabled,
           credentials: api.credentials ? JSON.stringify(api.credentials) : null,
         })),
-        skipDuplicates: true,
+      });
+    }
+
+    // Booking.com Hotel ID provided at creation — create a default property to
+    // hang the hotel config off of (BookingComHotelConfig keys on our internal
+    // property id, not businessId, since a tenant can have several properties).
+    // apiEnabled stays false, matching the config screen's own default, until
+    // the connection is confirmed via "Test Connection".
+    if (input.bookingHotelId?.trim()) {
+      const property = await PropertyService.create(business.id, { name: business.name });
+      await bookingConfigRepo.upsertConfig(business.id, property.id, {
+        bookingHotelId: input.bookingHotelId.trim(),
+        environment: "production",
       });
     }
 
@@ -169,7 +219,6 @@ export class TenantService {
         { businessId: business.id, section: "notifications", data: JSON.stringify({ emailNotifications: true, newReviewAlert: true, negativeReviewAlert: true }) },
         { businessId: business.id, section: "ai", data: JSON.stringify({ provider: "openai", defaultTone: "professional", autoReply: false }) },
       ],
-      skipDuplicates: true,
     });
 
     // Create trial subscription

@@ -13,17 +13,22 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, logout } = useAuthStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     const token = Cookies.get("auth_token");
-    if (!token && !isAuthenticated) {
+    // The auth cookie is session-scoped (cleared when the browser closes),
+    // but `isAuthenticated`/`user` are persisted to localStorage, which
+    // outlives the cookie. If the cookie is gone, the stored state is stale
+    // — clear it and redirect, rather than rendering with a dead session.
+    if (!token) {
+      if (isAuthenticated) logout();
       router.push("/login");
     }
-  }, [isAuthenticated, router]);
+  }, [isAuthenticated, logout, router]);
 
   if (!mounted) return null;
 

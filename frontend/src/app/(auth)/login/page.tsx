@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Eye, EyeOff, Star, Loader2, Lock, Mail, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Star, Loader2, Lock, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import { authApi } from "@/lib/api";
@@ -29,7 +29,6 @@ export default function LoginPage() {
     register,
     handleSubmit,
     formState: { errors },
-    setValue,
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: { rememberMe: false },
@@ -51,11 +50,6 @@ export default function LoginPage() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const fillTestCredentials = () => {
-    setValue("email", "admin@admin.com");
-    setValue("password", "admin");
   };
 
   return (
@@ -99,20 +93,6 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Test credentials hint */}
-          <motion.button
-            type="button"
-            onClick={fillTestCredentials}
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            className="w-full mb-6 p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm flex items-center gap-2 hover:bg-blue-500/15 transition-colors"
-          >
-            <Sparkles className="w-4 h-4 flex-shrink-0" />
-            <span className="text-left">
-              <strong>Demo:</strong> Click to fill test credentials (admin@admin.com / admin)
-            </span>
-          </motion.button>
-
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {/* Email */}
             <div className="space-y-1.5">
@@ -124,7 +104,7 @@ export default function LoginPage() {
                 <input
                   {...register("email")}
                   type="email"
-                  placeholder="admin@admin.com"
+                  placeholder="you@company.com"
                   className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all text-sm"
                 />
               </div>

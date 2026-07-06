@@ -2,19 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Search, Filter, RefreshCw, Download, Star, ChevronLeft, ChevronRight,
-  Loader2, Eye, MessageSquare,
+  Loader2, Eye, MessageSquare, ChevronDown, History,
 } from "lucide-react";
 import { bookingComApi, propertiesApi } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
+import { useBookingSync } from "@/lib/useBookingSync";
+import { BookingSyncProgress } from "@/components/ui/BookingSyncProgress";
 
 interface Property { id: string; name: string; }
 
 export default function BookingReviewsPage() {
-  const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [hotelId, setHotelId] = useState("");
   const [score, setScore] = useState("all");
@@ -23,6 +24,7 @@ export default function BookingReviewsPage() {
   const [replyStatus, setReplyStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
+  const [showSyncMenu, setShowSyncMenu] = useState(false);
 
   const debouncedSearch = useDebounce(search, 350);
 
@@ -55,11 +57,7 @@ export default function BookingReviewsPage() {
   const totalPages = data?.totalPages ?? 1;
   const filterValues = data?.filterValues ?? { countries: [], languages: [] };
 
-  const syncMutation = useMutation({
-    mutationFn: () => bookingComApi.sync(hotelId || undefined),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["booking-reviews"] }); toast.success("Sync triggered"); },
-    onError: (err: any) => toast.error(err?.response?.data?.error || "Sync failed"),
-  });
+  const { syncLatest, syncAll, isTriggering, isSyncing, progress } = useBookingSync(hotelId || undefined, [["booking-reviews"]]);
 
   const handleExport = async (format: "csv" | "xlsx" | "pdf") => {
     try {
@@ -97,16 +95,50 @@ export default function BookingReviewsPage() {
               ))}
             </div>
           </div>
-          <button
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-medium hover:opacity-90 disabled:opacity-60 transition shadow-md"
-          >
-            {syncMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            Sync
-          </button>
+          <Link href="/ota/booking/settings" className="p-2 rounded-xl border border-border hover:bg-muted transition" title="Sync history & settings">
+            <History className="w-4 h-4" />
+          </Link>
+          <div className="relative">
+            <div className="inline-flex rounded-xl overflow-hidden shadow-md">
+              <button
+                onClick={syncLatest}
+                disabled={isTriggering || isSyncing}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-medium hover:opacity-90 disabled:opacity-60 transition"
+              >
+                {isTriggering || isSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                {isSyncing ? "Syncing…" : "Sync Latest"}
+              </button>
+              <button
+                onClick={() => setShowSyncMenu((v) => !v)}
+                disabled={isTriggering || isSyncing}
+                className="px-2 bg-gradient-to-r from-blue-600 to-violet-600 text-white border-l border-white/20 hover:opacity-90 disabled:opacity-60 transition"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+            {showSyncMenu && (
+              <div className="absolute right-0 mt-1 w-64 bg-popover border border-border rounded-xl shadow-lg z-10 overflow-hidden">
+                <button
+                  onClick={() => { setShowSyncMenu(false); syncLatest(); }}
+                  className="block w-full text-left px-4 py-2.5 text-sm hover:bg-accent"
+                >
+                  <span className="font-medium">Sync Latest</span>
+                  <p className="text-xs text-muted-foreground">Only reviews newer than the last sync</p>
+                </button>
+                <button
+                  onClick={() => { setShowSyncMenu(false); syncAll(); }}
+                  className="block w-full text-left px-4 py-2.5 text-sm hover:bg-accent border-t border-border"
+                >
+                  <span className="font-medium">Sync All Reviews</span>
+                  <p className="text-xs text-muted-foreground">Re-fetch the complete review history</p>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {isSyncing && <BookingSyncProgress progress={progress} />}
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">

@@ -13,7 +13,7 @@
  */
 
 import { PrismaClient } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { TenantService } from "../services/TenantService";
 
 const prisma = new PrismaClient({
   log: ["warn", "error"],
@@ -26,27 +26,6 @@ export async function runDbInit(): Promise<void> {
     // ── 1. Test connection ─────────────────────────────────
     await prisma.$connect();
     console.log("✅ Connected to SQL Server");
-
-    // ── 2. Admin user ──────────────────────────────────────
-    const adminEmail = "admin@admin.com";
-    const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
-
-    if (!existingAdmin) {
-      const hash = await bcrypt.hash("admin", 10);
-      await prisma.user.create({
-        data: {
-          id:       "user_admin_001",
-          email:    adminEmail,
-          name:     "Admin User",
-          password: hash,
-          role:     "ADMIN",
-          isActive: true,
-        },
-      });
-      console.log("✅ Admin user created   → admin@admin.com / admin");
-    } else {
-      console.log("✅ Admin user exists    → admin@admin.com");
-    }
 
     // ── 3. Default settings ────────────────────────────────
     const sections = ["google", "openai", "email", "business", "notifications"];
@@ -65,13 +44,6 @@ export async function runDbInit(): Promise<void> {
       }
     }
     console.log("✅ Default settings initialised");
-
-    // ── 4. Google auth singleton ───────────────────────────
-    const googleAuth = await prisma.googleAuth.findFirst();
-    if (!googleAuth) {
-      await prisma.googleAuth.create({ data: {} });
-      console.log("✅ Google auth record created");
-    }
 
     // ── 5. Business info ───────────────────────────────────
     const bizInfo = await prisma.businessInfo.findFirst();
@@ -123,74 +95,23 @@ export async function runDbInit(): Promise<void> {
     console.log("✅ Subscription plans seeded (Free / Pro / Enterprise)");
 
     // ── 7. Default Business ────────────────────────────────
-    const defaultBizId = "biz_default_001";
-    const defaultBizSlug = "my-business";
-    let defaultBiz = await prisma.business.findFirst({
-      where: {
-        OR: [
-          { id: defaultBizId },
-          { slug: defaultBizSlug },
-        ],
-      },
-    });
-
-    if (!defaultBiz) {
-      defaultBiz = await prisma.business.create({
-        data: {
-          id:       defaultBizId,
-          name:     "My Business",
-          slug:     defaultBizSlug,
-          industry: "hotel",
-          ownerId:  "user_admin_001",
-          isActive: true,
-          plan:     "free",
-        },
+    // Only seed a default tenant when the database has no businesses at all —
+    // once any tenant exists (created here or via the Super Admin panel), this
+    // is a no-op so it never fights with real tenant data.
+    const bizCount = await prisma.business.count();
+    if (bizCount === 0) {
+      const defaultEmail = process.env.DEFAULT_ADMIN_EMAIL    || "admin@eglobe.com";
+      const defaultPass  = process.env.DEFAULT_ADMIN_PASSWORD || "admin123";
+      const { business } = await TenantService.createTenant({
+        companyName: "My Business",
+        ownerName:   "Admin",
+        email:       defaultEmail,
+        password:    defaultPass,
       });
-      console.log("✅ Default business created");
+      console.log(`✅ Default business created — ${defaultEmail} / ${defaultPass}`);
+      console.log(`   (${business.name})`);
     } else {
-      await prisma.business.update({
-        where: { id: defaultBiz.id },
-        data: {
-          name:     defaultBiz.name || "My Business",
-          slug:     defaultBizSlug,
-          industry: defaultBiz.industry || "hotel",
-          ownerId:  defaultBiz.ownerId || "user_admin_001",
-          isActive: true,
-          plan:     defaultBiz.plan || "free",
-        },
-      });
-      console.log("✅ Default business exists");
-    }
-
-    const existingSubscription = await prisma.subscription.findFirst({
-      where: { businessId: defaultBiz.id, planId: "plan_free_001" },
-    });
-    if (!existingSubscription) {
-      await prisma.subscription.create({
-        data: {
-          businessId:         defaultBiz.id,
-          planId:             "plan_free_001",
-          status:             "active",
-          currentPeriodStart: new Date(),
-          currentPeriodEnd:   new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
-      });
-      console.log("✅ Default subscription created");
-    }
-
-    const existingLocation = await prisma.businessLocation.findFirst({
-      where: { businessId: defaultBiz.id, name: "Main Property" },
-    });
-    if (!existingLocation) {
-      await prisma.businessLocation.create({
-        data: {
-          businessId: defaultBiz.id,
-          name:       "Main Property",
-          address:    "",
-          timezone:   "Asia/Kolkata",
-        },
-      });
-      console.log("✅ Default location created (configure address in Settings)");
+      console.log("✅ Business data already present — skipping default tenant seed");
     }
 
     // ── 8. Welcome notification ────────────────────────────

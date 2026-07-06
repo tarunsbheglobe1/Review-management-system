@@ -6,6 +6,29 @@ export async function startSyncLog(businessId: string, hotelId: string, triggere
   });
 }
 
+// Called after each page during a run so pollers (the sync progress UI) see
+// live counts instead of only a final result once the whole run completes.
+export async function updateProgress(
+  id: string,
+  data: { reviewsFetched: number; newReviews: number; updatedReviews: number; failedReviews: number; pagesFetched: number },
+) {
+  return prisma.bookingComSyncLog.update({ where: { id }, data });
+}
+
+// Guards against two overlapping runs for the same hotel (e.g. a manual
+// "Sync All" click while the 30-minute cron sync is already mid-flight).
+// A run older than STALE_MS is treated as abandoned (crashed worker, etc.)
+// rather than blocking new syncs forever.
+const STALE_MS = 30 * 60 * 1000;
+export async function findActiveForHotel(businessId: string, hotelId: string) {
+  const active = await prisma.bookingComSyncLog.findFirst({
+    where: { businessId, hotelId, status: "IN_PROGRESS" },
+    orderBy: { startedAt: "desc" },
+  });
+  if (active && Date.now() - active.startedAt.getTime() > STALE_MS) return null;
+  return active;
+}
+
 export async function completeSyncLog(
   id: string,
   data: {

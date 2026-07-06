@@ -1,7 +1,8 @@
 import axios, { AxiosError, AxiosInstance } from "axios";
 import Cookies from "js-cookie";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
+const API_URL   = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 // ── Regular tenant API instance ───────────────────────────────────────────────
 const api: AxiosInstance = axios.create({
@@ -24,8 +25,8 @@ api.interceptors.response.use(
   (error: AxiosError) => {
     if (error.response?.status === 401) {
       Cookies.remove("auth_token");
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/superadmin")) {
-        window.location.href = "/login";
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith(`${BASE_PATH}/superadmin`)) {
+        window.location.href = `${BASE_PATH}/login`;
       }
     }
     return Promise.reject(error);
@@ -55,7 +56,7 @@ saApi.interceptors.response.use(
   (error: AxiosError) => {
     if (error.response?.status === 401) {
       Cookies.remove("sa_token");
-      if (typeof window !== "undefined") window.location.href = "/superadmin/login";
+      if (typeof window !== "undefined") window.location.href = `${BASE_PATH}/superadmin/login`;
     }
     return Promise.reject(error);
   }
@@ -88,6 +89,14 @@ export const superAdminApi = {
   resetPassword:  (id: string) => saApi.post(`/superadmin/tenants/${id}/reset-password`),
   getTenantUsers: (id: string) => saApi.get(`/superadmin/tenants/${id}/users`),
   getTenantAudit: (id: string) => saApi.get(`/superadmin/tenants/${id}/audit`),
+  createTenantUser:      (id: string, data: { name: string; email: string; password?: string; role: string }) => saApi.post(`/superadmin/tenants/${id}/users`, data),
+  updateTenantUser:      (id: string, userId: string, data: Record<string, unknown>) => saApi.put(`/superadmin/tenants/${id}/users/${userId}`, data),
+  deleteTenantUser:      (id: string, userId: string) => saApi.delete(`/superadmin/tenants/${id}/users/${userId}`),
+  resetTenantUserPassword: (id: string, userId: string) => saApi.post(`/superadmin/tenants/${id}/users/${userId}/reset-password`),
+  getTenantProperties:   (id: string) => saApi.get(`/superadmin/tenants/${id}/properties`),
+  createTenantProperty:  (id: string, data: Record<string, unknown>) => saApi.post(`/superadmin/tenants/${id}/properties`, data),
+  updateTenantProperty:  (id: string, propertyId: string, data: Record<string, unknown>) => saApi.put(`/superadmin/tenants/${id}/properties/${propertyId}`, data),
+  deleteTenantProperty:  (id: string, propertyId: string) => saApi.delete(`/superadmin/tenants/${id}/properties/${propertyId}`),
 
   // Settings
   getSettings:    () => saApi.get("/superadmin/settings"),
@@ -142,6 +151,7 @@ export const aiApi = {
     tone: string;
     instructions?: string;
     reviewId?: string;
+    channel?: "google" | "booking" | "expedia";
   }) => api.post("/ai/generate-reply", data),
   improveReply: (text: string, tone: string) =>
     api.post("/ai/improve-reply", { text, tone }),
@@ -149,6 +159,11 @@ export const aiApi = {
     api.post("/ai/analyze-sentiment", { text }),
   markUsed: (aiReplyId: string) =>
     api.post("/ai/mark-used", { aiReplyId }),
+};
+
+// Automation API — cross-channel AI reply approval queue
+export const automationApi = {
+  getPendingAiReplies: () => api.get("/automation/pending-ai-replies"),
 };
 
 // Analytics API
@@ -172,15 +187,16 @@ export const settingsApi = {
     api.post(`/settings/test/${type}`),
 };
 
-// Properties API
+// Properties API — view/switch only. Adding, editing, and removing
+// properties is Super-Admin-managed (see superAdminApi below).
 export const propertiesApi = {
   getAll: () => api.get("/properties"),
-  create: (data: Record<string, unknown>) => api.post("/properties", data),
-  update: (id: string, data: Record<string, unknown>) => api.put(`/properties/${id}`, data),
-  delete: (id: string) => api.delete(`/properties/${id}`),
   activate: (id: string) => api.post(`/properties/${id}/activate`),
-  searchPlace: (q: string) => api.get(`/properties/search?q=${encodeURIComponent(q)}`),
-  getPlaceDetails: (placeId: string) => api.get(`/properties/place-details/${placeId}`),
+};
+
+// Branding API (public — platform white-label settings from Super Admin)
+export const brandingApi = {
+  get: () => api.get("/branding"),
 };
 
 // Google Integration API
@@ -205,7 +221,7 @@ export const bookingComApi = {
   reply: (id: string, text: string) => api.post(`/booking/reviews/${id}/reply`, { text }),
   export: (format: "csv" | "xlsx" | "pdf", params?: Record<string, unknown>) =>
     api.get("/booking/reviews/export", { params: { ...params, format }, responseType: "blob" }),
-  sync: (hotelId?: string) => api.post("/booking/sync", hotelId ? { hotelId } : {}),
+  sync: (hotelId?: string, full?: boolean) => api.post("/booking/sync", { ...(hotelId ? { hotelId } : {}), ...(full ? { full: true } : {}) }),
   getSyncLogs: (hotelId?: string) => api.get("/booking/sync-logs", { params: hotelId ? { hotelId } : {} }),
 
   getConfig: (hotelId: string) => api.get(`/booking/hotels/${hotelId}/config`),
@@ -229,12 +245,178 @@ export const superAdminBookingApi = {
   enable: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/enable`),
   disable: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/disable`),
   testConnection: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/test-connection`),
-  forceSync: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/force-sync`),
+  forceSync: (id: string, full?: boolean) => saApi.post(`/superadmin/bookingcom/${id}/force-sync`, full ? { full: true } : {}),
   resetCredentials: (id: string) => saApi.post(`/superadmin/bookingcom/${id}/reset-credentials`),
   getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/bookingcom/reviews", { params }),
   getAnyReview: (id: string) => saApi.get(`/superadmin/bookingcom/reviews/${id}`),
   getAllProperties: () => saApi.get("/superadmin/bookingcom/properties"),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/bookingcom/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/bookingcom/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/bookingcom/properties/${id}`),
 };
+
+// Expedia Integration API
+export const expediaApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/expedia/reviews", { params }),
+  getReview: (id: string) => api.get(`/expedia/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/expedia/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/expedia/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/expedia/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+// Super Admin: Expedia Integration Console
+export const superAdminExpediaApi = {
+  getConnections: () => saApi.get("/superadmin/expedia"),
+  getConnection: (id: string) => saApi.get(`/superadmin/expedia/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/expedia/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/expedia/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/expedia/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/expedia/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/expedia/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/expedia/reviews", { params }),
+  getAllProperties: () => saApi.get("/superadmin/expedia/properties"),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/expedia/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/expedia/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/expedia/properties/${id}`),
+};
+
+export const agodaApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/agoda/reviews", { params }),
+  getReview: (id: string) => api.get(`/agoda/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/agoda/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/agoda/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/agoda/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminAgodaApi = {
+  getConnections: () => saApi.get("/superadmin/agoda"),
+  getConnection: (id: string) => saApi.get(`/superadmin/agoda/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/agoda/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/agoda/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/agoda/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/agoda/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/agoda/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/agoda/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/agoda/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/agoda/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/agoda/properties/${id}`),
+};
+
+
+export const airbnbApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/airbnb/reviews", { params }),
+  getReview: (id: string) => api.get(`/airbnb/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/airbnb/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/airbnb/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/airbnb/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminAirbnbApi = {
+  getConnections: () => saApi.get("/superadmin/airbnb"),
+  getConnection: (id: string) => saApi.get(`/superadmin/airbnb/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/airbnb/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/airbnb/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/airbnb/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/airbnb/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/airbnb/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/airbnb/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/airbnb/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/airbnb/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/airbnb/properties/${id}`),
+};
+
+
+export const tripcomApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/tripcom/reviews", { params }),
+  getReview: (id: string) => api.get(`/tripcom/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/tripcom/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/tripcom/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/tripcom/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminTripComApi = {
+  getConnections: () => saApi.get("/superadmin/tripcom"),
+  getConnection: (id: string) => saApi.get(`/superadmin/tripcom/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/tripcom/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/tripcom/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/tripcom/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/tripcom/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/tripcom/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/tripcom/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/tripcom/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/tripcom/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/tripcom/properties/${id}`),
+};
+
+
+export const hostelworldApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/hostelworld/reviews", { params }),
+  getReview: (id: string) => api.get(`/hostelworld/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/hostelworld/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/hostelworld/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/hostelworld/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminHostelworldApi = {
+  getConnections: () => saApi.get("/superadmin/hostelworld"),
+  getConnection: (id: string) => saApi.get(`/superadmin/hostelworld/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/hostelworld/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/hostelworld/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/hostelworld/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/hostelworld/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/hostelworld/properties/${id}`),
+};
+
+
+export const hotelbedsApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/hotelbeds/reviews", { params }),
+  getReview: (id: string) => api.get(`/hotelbeds/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/hotelbeds/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/hotelbeds/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/hotelbeds/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminHotelbedsApi = {
+  getConnections: () => saApi.get("/superadmin/hotelbeds"),
+  getConnection: (id: string) => saApi.get(`/superadmin/hotelbeds/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/hotelbeds/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/hotelbeds/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/hotelbeds/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/hotelbeds/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/hotelbeds/properties/${id}`),
+};
+
+
+export const travelokaApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/traveloka/reviews", { params }),
+  getReview: (id: string) => api.get(`/traveloka/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/traveloka/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/traveloka/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/traveloka/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminTravelokaApi = {
+  getConnections: () => saApi.get("/superadmin/traveloka"),
+  getConnection: (id: string) => saApi.get(`/superadmin/traveloka/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/traveloka/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/traveloka/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/traveloka/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/traveloka/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/traveloka/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/traveloka/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/traveloka/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/traveloka/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/traveloka/properties/${id}`),
+};
+
 
 // Notifications API
 export const notificationsApi = {

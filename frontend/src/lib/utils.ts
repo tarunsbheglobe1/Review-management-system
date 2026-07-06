@@ -6,6 +6,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// Prefixes an app-root path with NEXT_PUBLIC_BASE_PATH for use in raw
+// window.location/window.open calls, which (unlike next/link and the
+// App Router's router.push) are not basePath-aware automatically.
+export function withBasePath(path: string): string {
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+  return `${basePath}${path}`;
+}
+
 export function formatDate(date: string | Date, pattern = "MMM d, yyyy") {
   const d = typeof date === "string" ? parseISO(date) : date;
   return format(d, pattern);

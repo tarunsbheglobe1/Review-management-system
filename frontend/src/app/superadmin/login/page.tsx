@@ -35,7 +35,7 @@ export default function SuperAdminLogin() {
 
   return (
     <div className="w-full max-w-md">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-8 shadow-2xl">
+      <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-8 shadow-2xl">
         {/* Logo */}
         <div className="flex items-center justify-center mb-8">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-red-500 to-orange-600 flex items-center justify-center shadow-lg shadow-red-500/20">
@@ -43,18 +43,18 @@ export default function SuperAdminLogin() {
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-white text-center mb-1">Super Admin</h1>
-        <p className="text-slate-400 text-sm text-center mb-8">Platform Administration Portal</p>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white text-center mb-1">Super Admin</h1>
+        <p className="text-slate-500 dark:text-slate-400 text-sm text-center mb-8">Platform Administration Portal</p>
 
         {/* Warning */}
-        <div className="flex items-start gap-3 p-3 rounded-xl bg-red-900/20 border border-red-700/40 mb-6">
-          <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-red-400">Restricted access. Unauthorized access is prohibited and will be logged.</p>
+        <div className="flex items-start gap-3 p-3 rounded-xl bg-red-100 dark:bg-red-900/20 border border-red-300 dark:border-red-700/40 mb-6">
+          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 flex-shrink-0 mt-0.5" />
+          <p className="text-xs text-red-700 dark:text-red-400">Restricted access. Unauthorized access is prohibited and will be logged.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Email Address</label>
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">Email Address</label>
             <input
               type="email"
               value={email}
@@ -62,11 +62,11 @@ export default function SuperAdminLogin() {
               required
               autoComplete="username"
               placeholder="superadmin@eglobe.com"
-              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500/50 transition"
+              className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500/50 transition"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Password</label>
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">Password</label>
             <div className="relative">
               <input
                 type={showPass ? "text" : "password"}
@@ -75,17 +75,17 @@ export default function SuperAdminLogin() {
                 required
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500/50 transition pr-12"
+                className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500/50 transition pr-12"
               />
               <button type="button" onClick={() => setShowPass(v => !v)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition">
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition">
                 {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 text-sm text-red-400 bg-red-900/20 border border-red-700/40 rounded-xl px-3 py-2">
+            <div className="flex items-center gap-2 text-sm text-red-700 dark:text-red-400 bg-red-100 dark:bg-red-900/20 border border-red-300 dark:border-red-700/40 rounded-xl px-3 py-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
               {error}
             </div>
@@ -97,7 +97,7 @@ export default function SuperAdminLogin() {
           </button>
         </form>
 
-        <p className="text-center text-xs text-slate-600 mt-6">
+        <p className="text-center text-xs text-slate-500 dark:text-slate-600 mt-6">
           All actions are logged and monitored
         </p>
       </div>

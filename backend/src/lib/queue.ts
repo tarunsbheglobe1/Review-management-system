@@ -15,8 +15,14 @@ function createQueue(name: string): Queue {
   return q;
 }
 
-export const reviewSyncQueue = createQueue("review-sync");
 export const emailQueue = createQueue("email");
 export const notificationQueue = createQueue("notification");
 export const aiReplyQueue = createQueue("ai-reply");
 export const bookingSyncQueue = createQueue("booking-sync");
+export const expediaSyncQueue = createQueue("expedia-sync");
+export const agodaSyncQueue = createQueue("agoda-sync");
+export const airbnbSyncQueue = createQueue("airbnb-sync");
+export const tripcomSyncQueue = createQueue("tripcom-sync");
+export const hostelworldSyncQueue = createQueue("hostelworld-sync");
+export const hotelbedsSyncQueue = createQueue("hotelbeds-sync");
+export const travelokaSyncQueue = createQueue("traveloka-sync");

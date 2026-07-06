@@ -1,17 +1,44 @@
 import { Router, Response } from "express";
+import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
-import { authenticate, AuthRequest } from "../middleware/auth";
+import { authenticate, requireTenant, AuthRequest } from "../middleware/auth";
 import { asyncHandler } from "../middleware/errorHandler";
 import { GoogleService } from "../services/GoogleService";
 import { logger } from "../utils/logger";
 
 const router = Router();
 
-// Helper: get or create singleton Google auth row
-async function getGoogleAuth() {
-  let auth = await prisma.googleAuth.findFirst();
+// The Next.js app may be mounted under a basePath (e.g. /reviewadmin) — server
+// redirects back to it need that prefix, unlike next/link which handles it automatically.
+const FRONTEND_BASE_PATH = process.env.FRONTEND_BASE_PATH || "";
+
+const JWT_SECRET = process.env.JWT_SECRET || "eglobe_super_secret_key_2025";
+
+// Google's OAuth redirect (GET /callback) is public — it's Google's browser
+// redirecting the *user's* browser back to us, with no Authorization header we
+// control. The signed `state` param is how we know which tenant kicked off the
+// flow, so the resulting connection is attributed to the right business instead
+// of being written to a single shared row (which previously meant whichever
+// tenant connected first showed as "connected" for every other tenant too).
+function signOAuthState(businessId: string): string {
+  return jwt.sign({ businessId }, JWT_SECRET, { expiresIn: "15m" });
+}
+
+function verifyOAuthState(state: string | undefined): string | null {
+  if (!state) return null;
+  try {
+    const decoded = jwt.verify(state, JWT_SECRET) as { businessId: string };
+    return decoded.businessId;
+  } catch {
+    return null;
+  }
+}
+
+// Helper: get or create this tenant's Google auth row
+async function getGoogleAuth(businessId: string) {
+  let auth = await prisma.googleAuth.findFirst({ where: { businessId } });
   if (!auth) {
-    auth = await prisma.googleAuth.create({ data: {} });
+    auth = await prisma.googleAuth.create({ data: { businessId } });
   }
   return auth;
 }
@@ -20,18 +47,26 @@ async function getGoogleAuth() {
 // Google redirects here with ?code=... after user grants access.
 // Must be registered BEFORE router.use(authenticate) so Google's redirect works.
 router.get("/callback", asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { code, error } = req.query as Record<string, string>;
+  const { code, error, state } = req.query as Record<string, string>;
 
   if (error) {
     logger.warn("Google OAuth denied:", error);
     return res.redirect(
-      `${process.env.FRONTEND_URL || "http://localhost:3000"}/integrations?error=${encodeURIComponent(error)}`,
+      `${process.env.FRONTEND_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/integrations?error=${encodeURIComponent(error)}`,
     );
   }
 
   if (!code) {
     return res.redirect(
-      `${process.env.FRONTEND_URL || "http://localhost:3000"}/integrations?error=no_code`,
+      `${process.env.FRONTEND_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/integrations?error=no_code`,
+    );
+  }
+
+  const businessId = verifyOAuthState(state);
+  if (!businessId) {
+    logger.warn("Google OAuth callback missing/invalid state param — cannot attribute to a tenant");
+    return res.redirect(
+      `${process.env.FRONTEND_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/integrations?error=${encodeURIComponent("Session expired — please click Connect Google again.")}`,
     );
   }
 
@@ -41,9 +76,9 @@ router.get("/callback", asyncHandler(async (req: AuthRequest, res: Response) => 
 
   try {
     const tokens = await GoogleService.exchangeCode(code, redirectUri);
-    const creds  = await GoogleService.getCredentials();
+    const creds  = await GoogleService.getCredentials(businessId);
 
-    const auth = await getGoogleAuth();
+    const auth = await getGoogleAuth(businessId);
     await prisma.googleAuth.update({
       where: { id: auth.id },
       data: {
@@ -56,21 +91,21 @@ router.get("/callback", asyncHandler(async (req: AuthRequest, res: Response) => 
       },
     });
 
-    logger.info("Google OAuth connected successfully");
+    logger.info(`Google OAuth connected successfully for business ${businessId}`);
     return res.redirect(
-      `${process.env.FRONTEND_URL || "http://localhost:3000"}/integrations?connected=true`,
+      `${process.env.FRONTEND_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/integrations?connected=true`,
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error("Google OAuth callback failed:", msg);
     return res.redirect(
-      `${process.env.FRONTEND_URL || "http://localhost:3000"}/integrations?error=${encodeURIComponent(msg)}`,
+      `${process.env.FRONTEND_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/integrations?error=${encodeURIComponent(msg)}`,
     );
   }
 }));
 
-// All routes below require authentication
-router.use(authenticate);
+// All routes below require authentication + tenant context
+router.use(authenticate, requireTenant);
 
 // ─── GET /api/google/auth-url ──────────────────────────────────────────────────
 router.get("/auth-url", asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -79,8 +114,9 @@ router.get("/auth-url", asyncHandler(async (req: AuthRequest, res: Response) => 
     process.env.GOOGLE_REDIRECT_URI ||
     `${process.env.APP_URL || "http://localhost:4000"}/api/google/callback`;
 
-  const authUrl = await GoogleService.buildAuthUrl(redirectUri);
-  const creds   = await GoogleService.getCredentials();
+  const state   = signOAuthState(req.businessId!);
+  const authUrl = await GoogleService.buildAuthUrl(redirectUri, state);
+  const creds   = await GoogleService.getCredentials(req.businessId);
 
   return res.json({
     success: true,
@@ -103,10 +139,11 @@ router.post("/callback", asyncHandler(async (req: AuthRequest, res: Response) =>
     `${process.env.APP_URL || "http://localhost:4000"}/api/google/callback`;
 
   try {
+    const businessId = req.businessId!;
     const tokens = await GoogleService.exchangeCode(code, redirectUri);
-    const creds  = await GoogleService.getCredentials();
+    const creds  = await GoogleService.getCredentials(businessId);
 
-    const auth = await getGoogleAuth();
+    const auth = await getGoogleAuth(businessId);
     await prisma.googleAuth.update({
       where: { id: auth.id },
       data: {
@@ -119,7 +156,7 @@ router.post("/callback", asyncHandler(async (req: AuthRequest, res: Response) =>
       },
     });
 
-    logger.info("Google OAuth connected via POST callback");
+    logger.info(`Google OAuth connected via POST callback for business ${businessId}`);
     return res.json({
       success: true,
       data: { isConnected: true, connectedAt: new Date() },
@@ -133,8 +170,8 @@ router.post("/callback", asyncHandler(async (req: AuthRequest, res: Response) =>
 }));
 
 // ─── POST /api/google/disconnect ─────────────────────────────────────────────
-router.post("/disconnect", asyncHandler(async (_req: AuthRequest, res: Response) => {
-  const auth = await getGoogleAuth();
+router.post("/disconnect", asyncHandler(async (req: AuthRequest, res: Response) => {
+  const auth = await getGoogleAuth(req.businessId!);
   await prisma.googleAuth.update({
     where: { id: auth.id },
     data:  { isConnected: false, accessToken: null, refreshToken: null, expiresAt: null },
@@ -143,8 +180,8 @@ router.post("/disconnect", asyncHandler(async (_req: AuthRequest, res: Response)
 }));
 
 // ─── GET /api/google/accounts ────────────────────────────────────────────────
-router.get("/accounts", asyncHandler(async (_req: AuthRequest, res: Response) => {
-  const accessToken = await GoogleService.getValidAccessToken();
+router.get("/accounts", asyncHandler(async (req: AuthRequest, res: Response) => {
+  const accessToken = await GoogleService.getValidAccessToken(req.businessId!);
   if (!accessToken) {
     return res.status(400).json({ success: false, error: "Not authenticated with Google. Connect via OAuth first." });
   }
@@ -157,7 +194,7 @@ router.get("/locations", asyncHandler(async (req: AuthRequest, res: Response) =>
   const accountId = req.query.accountId as string;
   if (!accountId) return res.status(400).json({ success: false, error: "accountId query param required" });
 
-  const accessToken = await GoogleService.getValidAccessToken();
+  const accessToken = await GoogleService.getValidAccessToken(req.businessId!);
   if (!accessToken) {
     return res.status(400).json({ success: false, error: "Not authenticated with Google." });
   }
@@ -167,8 +204,9 @@ router.get("/locations", asyncHandler(async (req: AuthRequest, res: Response) =>
 
 // ─── POST /api/google/discover ───────────────────────────────────────────────
 // Auto-discover and save the first account + location, returns what was found
-router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) => {
-  const accessToken = await GoogleService.getValidAccessToken();
+router.post("/discover", asyncHandler(async (req: AuthRequest, res: Response) => {
+  const businessId  = req.businessId!;
+  const accessToken = await GoogleService.getValidAccessToken(businessId);
   if (!accessToken) {
     return res.status(400).json({ success: false, error: "Not authenticated with Google. Connect via OAuth first." });
   }
@@ -181,8 +219,8 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
     });
   }
 
-  // Get configured placeId to try to match the right location
-  const creds = await GoogleService.getCredentials();
+  // Get this tenant's configured Place ID to try to match the right location
+  const creds = await GoogleService.getCredentials(req.businessId);
   const configuredPlaceId = creds.placeId;
 
   // Search ALL accounts for a location matching the configured placeId (or first found)
@@ -191,11 +229,21 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
   let locations: Array<{ name: string; title?: string; locationName?: string; metadata?: { placeId?: string } }> = [];
   let matchedLocation:  { name: string; title?: string; locationName?: string; metadata?: { placeId?: string } } | null = null;
 
+  // These agency Google logins manage dozens/hundreds of unrelated hotels
+  // across many accounts (one account can list 100+ locations) — falling
+  // back to "first account with locations" when no Place ID match is found
+  // silently wires a tenant up to a random OTHER hotel's location. That's
+  // what happened to eGlobe Solutions and Abhilashi Inn: both got the same
+  // wrong fallback location because it ran before matching. Only fall back
+  // to "first location" when the tenant has no configured Place ID at all
+  // (nothing to match against) — otherwise a miss must be a hard error.
+  let anyLocationsFound = false;
+
   for (const account of accounts) {
     const locs = await GoogleService.fetchLocations(account.name, accessToken);
     if (locs.length === 0) continue;
+    anyLocationsFound = true;
 
-    // Check if any location matches the configured placeId
     if (configuredPlaceId) {
       const match = locs.find(l => l.metadata?.placeId === configuredPlaceId);
       if (match) {
@@ -205,9 +253,11 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
         matchedLocation  = match;
         break;
       }
+      continue;
     }
 
-    // Remember first account with locations as fallback
+    // No Place ID configured — nothing to match against, so remember the
+    // first account with locations purely as a last-resort fallback.
     if (!foundAccountId) {
       foundAccountId   = account.name;
       foundAccountName = account.accountName ?? account.name;
@@ -215,7 +265,7 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
     }
   }
 
-  if (locations.length === 0) {
+  if (!anyLocationsFound) {
     const accountList = accounts.map(a => a.accountName ?? a.name).join(", ");
     return res.status(404).json({
       success: false,
@@ -225,24 +275,31 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
     });
   }
 
-  // Use matched location (by placeId) or fall back to first location
+  if (configuredPlaceId && !matchedLocation) {
+    return res.status(404).json({
+      success: false,
+      error: `None of the ${accounts.length} connected Google account(s)/locations have a listing matching this ` +
+        `tenant's configured Place ID (${configuredPlaceId}). This Google login manages many hotels — refusing to ` +
+        "auto-pick a random one. Double-check the Place ID in Settings, or confirm the correct listing is shared " +
+        "with this Google account.",
+    });
+  }
+
+  // Use matched location (by placeId), or the single unmatched fallback when
+  // no Place ID was configured at all.
   const bestLocation = matchedLocation ?? locations[0];
   const accountId    = foundAccountId;
   const parts        = bestLocation.name.split("/");
   const locationId   = parts.slice(-2).join("/");
 
-  // Persist to settings
-  const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
-  const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
-  data.accountId  = accountId;
-  data.locationId = locationId;
-  if (row) {
-    await prisma.settings.update({ where: { id: row.id }, data: { data: JSON.stringify(data) } });
-  } else {
-    await prisma.settings.create({ data: { businessId: null, section: "google", data: JSON.stringify(data) } });
-  }
+  // Persist to this tenant's own GoogleAuth row
+  const auth = await getGoogleAuth(businessId);
+  await prisma.googleAuth.update({
+    where: { id: auth.id },
+    data:  { accountId, locationId, accountName: foundAccountName, locationName: bestLocation.title ?? bestLocation.locationName ?? null },
+  });
 
-  logger.info(`Discover endpoint saved accountId=${accountId}, locationId=${locationId}`);
+  logger.info(`Discover endpoint saved accountId=${accountId}, locationId=${locationId} for business ${businessId}`);
 
   return res.json({
     success: true,
@@ -260,16 +317,17 @@ router.post("/discover", asyncHandler(async (_req: AuthRequest, res: Response) =
 }));
 
 // ─── GET /api/google/status ───────────────────────────────────────────────────
-router.get("/status", asyncHandler(async (_req: AuthRequest, res: Response) => {
-  const auth         = await getGoogleAuth();
-  const totalReviews = await prisma.review.count();
+router.get("/status", asyncHandler(async (req: AuthRequest, res: Response) => {
+  const businessId   = req.businessId!;
+  const auth         = await getGoogleAuth(businessId);
+  const totalReviews = await prisma.review.count({ where: { businessId } });
   const lastSync     = await prisma.syncLog.findFirst({
-    where:   { status: "SUCCESS" },
+    where:   { businessId, status: "SUCCESS" },
     orderBy: { completedAt: "desc" },
   });
 
   // Check whether Business Profile credentials are properly configured (not placeholders)
-  const creds = await GoogleService.getCredentials();
+  const creds = await GoogleService.getCredentials(businessId);
   const isPlaceholder = (v: string | null | undefined) =>
     !v || v.includes("your_") || v.includes("your-");
   const businessConfigured = !!(
@@ -290,7 +348,7 @@ router.get("/status", asyncHandler(async (_req: AuthRequest, res: Response) => {
       connected:           auth.isConnected,
       businessName:        auth.accountName,
       location:            auth.locationName,
-      placeId:             auth.placeId || "",
+      placeId:             creds.placeId || "",
       accountId:           !isPlaceholder(creds.accountId)  ? creds.accountId  : null,
       locationId:          !isPlaceholder(creds.locationId) ? creds.locationId : null,
       businessConfigured,
@@ -304,14 +362,15 @@ router.get("/status", asyncHandler(async (_req: AuthRequest, res: Response) => {
 
 // ─── POST /api/google/sync ────────────────────────────────────────────────────
 // Triggers a real sync via GoogleService (Business Profile API → Places API fallback)
-router.post("/sync", asyncHandler(async (_req: AuthRequest, res: Response) => {
+router.post("/sync", asyncHandler(async (req: AuthRequest, res: Response) => {
+  const businessId = req.businessId!;
   const start   = Date.now();
   const syncLog = await prisma.syncLog.create({
-    data: { status: "IN_PROGRESS", triggeredBy: "manual" },
+    data: { businessId, status: "IN_PROGRESS", triggeredBy: "manual" },
   });
 
   try {
-    const result   = await GoogleService.syncReviews();
+    const result   = await GoogleService.syncReviews(businessId);
     const duration = (Date.now() - start) / 1000;
 
     const updated = await prisma.syncLog.update({
@@ -331,6 +390,7 @@ router.post("/sync", asyncHandler(async (_req: AuthRequest, res: Response) => {
     if (result.newReviews > 0) {
       await prisma.notification.create({
         data: {
+          businessId,
           type:    "SYNC_COMPLETE",
           title:   `Sync complete — ${result.newReviews} new review${result.newReviews > 1 ? "s" : ""}`,
           message: `Synced ${result.totalSynced} reviews via ${result.source === "business_profile" ? "Google Business Profile" : "Google Places API"}.`,
@@ -339,6 +399,7 @@ router.post("/sync", asyncHandler(async (_req: AuthRequest, res: Response) => {
     } else if (result.totalSynced > 0) {
       await prisma.notification.create({
         data: {
+          businessId,
           type:    "SYNC_COMPLETE",
           title:   "Sync complete — no new reviews",
           message: `All ${result.totalSynced} reviews are already up to date.`,
@@ -381,6 +442,7 @@ router.post("/sync", asyncHandler(async (_req: AuthRequest, res: Response) => {
 router.get("/sync-logs", asyncHandler(async (req: AuthRequest, res: Response) => {
   const limit = Math.min(50, parseInt(req.query.limit as string || "20"));
   const logs  = await prisma.syncLog.findMany({
+    where:   { businessId: req.businessId! },
     orderBy: { startedAt: "desc" },
     take:    limit,
   });

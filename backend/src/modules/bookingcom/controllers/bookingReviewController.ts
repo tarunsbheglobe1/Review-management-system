@@ -8,6 +8,7 @@ import * as syncLogRepo from "../repositories/bookingSyncLogRepository";
 import * as scoreRepo from "../repositories/bookingPropertyScoreRepository";
 import * as bookingComService from "../services/bookingComService";
 import * as dashboardService from "../services/bookingDashboardService";
+import { bookingSyncQueue } from "../../../lib/queue";
 import { resolveHotelScope, assertHotelAccessible, HotelAccessError } from "../services/bookingAccessControl";
 import { exportCsv, exportExcel, exportPdf } from "../utils/exportUtil";
 import { replySchema, reviewFilterSchema, syncTriggerSchema, isDuplicateReply, isScoreOnlyReview } from "../validators/booking.validators";
@@ -200,18 +201,31 @@ export async function triggerSync(req: AuthRequest, res: Response) {
     return res.status(400).json({ success: false, error: "No Booking.com-configured hotels found for this tenant (or none assigned to you)." });
   }
 
-  const results = await Promise.all(hotelIds.map((hotelId) => bookingComService.syncHotel(businessId, hotelId, "manual")));
+  // A full sync can involve hundreds of sequential Booking.com API calls and
+  // easily exceed the frontend's request timeout — run it on the background
+  // queue (the same one the 30-minute cron sync already uses) and let the
+  // client poll GET /booking/sync-logs for live progress instead of blocking
+  // the HTTP request until every page has been fetched.
+  await Promise.all(
+    hotelIds.map((hotelId) =>
+      bookingSyncQueue.add(
+        "sync-hotel",
+        { type: "sync-hotel", businessId, hotelId, triggeredBy: "manual", fullResync: !!parsed.data.full },
+        { attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+      ),
+    ),
+  );
 
   await AuditService.log({
     userId: req.user?.id,
     businessId,
     action: "SYNC_BOOKING_REVIEWS",
     entityType: "BookingComReview",
-    newValues: { hotelIds, results: results.map((r) => ({ hotelId: r.hotelId, status: r.status, newReviews: r.newReviews })) },
+    newValues: { hotelIds, full: !!parsed.data.full, queued: true },
     ...AuditService.fromRequest(req),
   });
 
-  return res.json({ success: true, data: results });
+  return res.status(202).json({ success: true, data: { queued: true, hotelIds, full: !!parsed.data.full }, message: `${parsed.data.full ? "Full" : "Latest"} sync queued for ${hotelIds.length} hotel${hotelIds.length !== 1 ? "s" : ""} — track progress in Sync Logs.` });
 }
 
 export async function getSyncLogs(req: AuthRequest, res: Response) {

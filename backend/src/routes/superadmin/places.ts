@@ -75,6 +75,7 @@ router.get("/details/:placeId", asyncHandler(async (req: AuthRequest, res: Respo
   return res.json({
     success: true,
     data: {
+      placeId:      req.params.placeId,
       name:         r.name || "",
       address:      r.formatted_address || "",
       phone:        r.formatted_phone_number || "",

@@ -14,8 +14,11 @@ router.get("/", asyncHandler(async (_req: AuthRequest, res: Response) => {
 
   const [
     totalTenants, activeTenants, trialTenants, suspendedTenants,
-    expiredTenants, totalUsers, totalReviews, totalAiReplies,
-    reviewsThisMonth, revenueResult, recentTenants, recentLogins,
+    expiredTenants, totalUsers,
+    totalGoogleReviews, totalBookingReviews, totalExpediaReviews,
+    googleReviewsThisMonth, bookingReviewsThisMonth, expediaReviewsThisMonth,
+    totalAiReplies, totalGoogleReplies, totalBookingReplies, totalExpediaReplies,
+    revenueResult, recentTenants, recentLogins,
   ] = await Promise.all([
     prisma.business.count({ where: { deletedAt: null } }),
     prisma.business.count({ where: { deletedAt: null, status: "active" } }),
@@ -23,9 +26,19 @@ router.get("/", asyncHandler(async (_req: AuthRequest, res: Response) => {
     prisma.business.count({ where: { deletedAt: null, status: "suspended" } }),
     prisma.business.count({ where: { deletedAt: null, status: "expired" } }),
     prisma.user.count({ where: { isActive: true } }),
+    // Every connected review channel is counted here — Google, Booking.com,
+    // and Expedia today, any future OTA the same way — so this never
+    // silently goes stale the way the Google-only version did.
     prisma.review.count(),
-    prisma.aiReplyHistory.count(),
+    prisma.bookingComReview.count(),
+    prisma.expediaReview.count(),
     prisma.review.count({ where: { createdAt: { gte: monthStart } } }),
+    prisma.bookingComReview.count({ where: { createdTimestamp: { gte: monthStart } } }),
+    prisma.expediaReview.count({ where: { submittedAt: { gte: monthStart } } }),
+    prisma.aiReplyHistory.count(),
+    prisma.reviewReply.count(),
+    prisma.bookingComReview.count({ where: { isReplied: true } }),
+    prisma.expediaReview.count({ where: { isReplied: true } }),
     prisma.invoice.aggregate({ where: { status: "paid" }, _sum: { amount: true } }),
     prisma.business.findMany({
       where: { deletedAt: null },
@@ -41,6 +54,9 @@ router.get("/", asyncHandler(async (_req: AuthRequest, res: Response) => {
     }),
   ]);
 
+  const totalReviews = totalGoogleReviews + totalBookingReviews + totalExpediaReviews;
+  const reviewsThisMonth = googleReviewsThisMonth + bookingReviewsThisMonth + expediaReviewsThisMonth;
+
   // System health checks
   let dbStatus = "healthy";
   try { await prisma.$queryRaw`SELECT 1`; } catch { dbStatus = "unhealthy"; }
@@ -50,8 +66,20 @@ router.get("/", asyncHandler(async (_req: AuthRequest, res: Response) => {
     data: {
       tenants: { total: totalTenants, active: activeTenants, trial: trialTenants, suspended: suspendedTenants, expired: expiredTenants },
       users:   { total: totalUsers },
-      reviews: { total: totalReviews, thisMonth: reviewsThisMonth },
-      ai:      { totalReplies: totalAiReplies },
+      reviews: {
+        total: totalReviews,
+        thisMonth: reviewsThisMonth,
+        channels: {
+          google:  { total: totalGoogleReviews, thisMonth: googleReviewsThisMonth },
+          booking: { total: totalBookingReviews, thisMonth: bookingReviewsThisMonth },
+          expedia: { total: totalExpediaReviews, thisMonth: expediaReviewsThisMonth },
+        },
+      },
+      ai: { totalReplies: totalAiReplies },
+      replies: {
+        total: totalGoogleReplies + totalBookingReplies + totalExpediaReplies,
+        channels: { google: totalGoogleReplies, booking: totalBookingReplies, expedia: totalExpediaReplies },
+      },
       revenue: { total: revenueResult._sum.amount ?? 0 },
       system:  { dbStatus, timestamp: now.toISOString() },
       recentTenants,

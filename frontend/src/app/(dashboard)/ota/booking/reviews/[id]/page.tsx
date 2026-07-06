@@ -4,8 +4,15 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Send, Loader2, Check, AlertTriangle, Clock, FileJson, BadgeCheck, RefreshCw } from "lucide-react";
-import { bookingComApi } from "@/lib/api";
+import { ArrowLeft, Send, Loader2, Check, AlertTriangle, Clock, FileJson, BadgeCheck, RefreshCw, Sparkles } from "lucide-react";
+import { bookingComApi, aiApi } from "@/lib/api";
+
+// Booking.com scores are 0-10; the AI endpoint expects the platform's native
+// 1-5 scale (same bucketing used everywhere else — Google/Booking.com/Expedia
+// analytics all agree on this conversion).
+function scoreToFiveScale(score: number): number {
+  return Math.min(5, Math.max(1, Math.ceil(score / 2)));
+}
 
 const MAX_REPLY_LENGTH = 4000;
 
@@ -52,6 +59,26 @@ export default function BookingReviewDetailPage() {
       toast.success(res.data.message || "Refreshed from Booking.com");
     },
     onError: (err: any) => toast.error(err?.response?.data?.error || "Failed to refresh from Booking.com"),
+  });
+
+  const generateMutation = useMutation({
+    mutationFn: () => {
+      const reviewText = [review.headline, review.positiveReview, review.negativeReview].filter(Boolean).join("\n\n");
+      return aiApi.generateReply({
+        reviewText,
+        rating: scoreToFiveScale(review.overallScore),
+        reviewerName: review.guestName,
+        tone: "professional",
+        reviewId: id,
+        channel: "booking",
+      });
+    },
+    onSuccess: (res) => {
+      setReplyText(res.data.data.reply);
+      const src = res.data.data.source === "nvidia_nim" ? "NVIDIA NIM" : res.data.data.source === "openai" ? "OpenAI" : "template";
+      toast.success(`AI reply generated via ${src}`);
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || "AI generation failed — check AI settings"),
   });
 
   if (isLoading || !review) {
@@ -145,13 +172,25 @@ export default function BookingReviewDetailPage() {
           </div>
         ) : (
           <>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-muted-foreground">Reply text</label>
+              <button
+                onClick={() => generateMutation.mutate()}
+                disabled={review.isReplied || generateMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 dark:border-violet-700 text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 text-xs font-medium transition disabled:opacity-50"
+                title="Generate a reply from this review's content using AI"
+              >
+                {generateMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {generateMutation.isPending ? "Generating…" : "Generate AI Reply"}
+              </button>
+            </div>
             <textarea
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               rows={5}
               maxLength={MAX_REPLY_LENGTH + 200}
               disabled={review.isReplied}
-              placeholder="Write your reply to this guest…"
+              placeholder="Write your reply to this guest, or click Generate AI Reply…"
               className="w-full px-3 py-2.5 text-sm rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-blue-500/20 resize-none disabled:opacity-60"
             />
             <div className="flex items-center justify-between text-xs">

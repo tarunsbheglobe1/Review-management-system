@@ -32,8 +32,8 @@ export default function BookingSettingsPage() {
   });
 
   const [form, setForm] = useState({
-    bookingHotelId: "", username: "", password: "", environment: "production" as "sandbox" | "production",
-    apiBaseUrl: "", apiEnabled: false, autoSyncEnabled: false, reviewSyncEnabled: true, replyEnabled: true,
+    bookingHotelId: "", environment: "production" as "sandbox" | "production",
+    apiEnabled: false, autoSyncEnabled: false, reviewSyncEnabled: true, replyEnabled: true,
   });
 
   useEffect(() => {
@@ -42,15 +42,13 @@ export default function BookingSettingsPage() {
         ...f,
         bookingHotelId: config.bookingHotelId ?? "",
         environment: config.environment ?? "production",
-        apiBaseUrl: config.apiBaseUrl ?? "",
         apiEnabled: config.apiEnabled ?? false,
         autoSyncEnabled: config.autoSyncEnabled ?? false,
         reviewSyncEnabled: config.reviewSyncEnabled ?? true,
         replyEnabled: config.replyEnabled ?? true,
-        username: "", password: "",
       }));
     } else if (hotelId) {
-      setForm({ bookingHotelId: "", username: "", password: "", environment: "production", apiBaseUrl: "", apiEnabled: false, autoSyncEnabled: false, reviewSyncEnabled: true, replyEnabled: true });
+      setForm({ bookingHotelId: "", environment: "production", apiEnabled: false, autoSyncEnabled: false, reviewSyncEnabled: true, replyEnabled: true });
     }
   }, [config, hotelId]);
 
@@ -84,7 +82,7 @@ export default function BookingSettingsPage() {
 
       <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
         <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 text-xs text-blue-800 dark:text-blue-300 space-y-1">
-          <p>Only a <strong>machine account username and password</strong> are required — Booking.com's Guest Review API uses HTTP Basic Authentication, no separate API key or token. Obtain machine account credentials from your Booking.com partner account setup.</p>
+          <p>Only the <strong>Booking Hotel ID</strong> is required — the machine account is managed platform-wide by your Super Admin under Global Settings.</p>
           <p>Replies are not instant — Booking.com moderates every reply before it appears publicly. Replies to reviews with a score but no written comments are not allowed by Booking.com.</p>
         </div>
 
@@ -114,11 +112,6 @@ export default function BookingSettingsPage() {
                   <option value="sandbox">Sandbox</option>
                   <option value="production">Production</option>
                 </select>
-              </div>
-              <TextField label="Machine Account Username" value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v }))} placeholder={config?.hasCredentials ? `Currently set (${config.usernameMasked})` : "Enter username"} />
-              <TextField label="Machine Account Password" value={form.password} onChange={(v) => setForm((f) => ({ ...f, password: v }))} type="password" placeholder={config?.hasCredentials ? "•••••••• (leave blank to keep)" : "Enter password"} />
-              <div className="sm:col-span-2">
-                <TextField label="API Base URL (optional override)" value={form.apiBaseUrl} onChange={(v) => setForm((f) => ({ ...f, apiBaseUrl: v }))} placeholder="https://supply-xml.booking.com" />
               </div>
             </div>
 

@@ -10,6 +10,9 @@ router.use(authenticateSuperAdmin);
 router.get("/reviews", asyncHandler(controller.listAllReviews));
 router.get("/reviews/:id", asyncHandler(controller.getAnyReview));
 router.get("/properties", asyncHandler(controller.listAllProperties));
+router.post("/properties", asyncHandler(controller.createProperty));
+router.put("/properties/:id", asyncHandler(controller.updateProperty));
+router.delete("/properties/:id", asyncHandler(controller.deleteProperty));
 
 router.get("/", asyncHandler(controller.listConnections));
 router.get("/:id", asyncHandler(controller.getConnection));

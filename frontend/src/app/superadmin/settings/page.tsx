@@ -10,6 +10,8 @@ const SECTIONS = [
   { id: "general",     label: "General"     },
   { id: "security",    label: "Security"    },
   { id: "google",      label: "Google OAuth"},
+  { id: "bookingcom",  label: "Booking.com"},
+  { id: "expedia",     label: "Expedia"     },
   { id: "ai",          label: "AI Settings" },
   { id: "branding",    label: "Branding"    },
   { id: "billing",     label: "Billing"     },
@@ -37,6 +39,16 @@ const SECTION_FIELDS: Record<string, { key: string; label: string; type?: string
     { key: "clientSecret", label: "Google OAuth Client Secret", type: "password", placeholder: "GOCSPX-…" },
     { key: "callbackUrl",  label: "OAuth Callback URL",         placeholder: "https://yourapp.com/api/google/callback" },
     { key: "apiKey",       label: "Google Places API Key",      type: "password", placeholder: "AIzaSy…" },
+  ],
+  bookingcom: [
+    { key: "clientId",     label: "Client ID (token-based auth)",     placeholder: "e.g. 922B223E-7777-11F1-965A-30C2A929383C" },
+    { key: "clientSecret", label: "Client Secret (token-based auth)", type: "password", placeholder: "Enter client secret" },
+    { key: "username",     label: "Machine Account Username (legacy Basic auth)", placeholder: "Enter username" },
+    { key: "password",     label: "Machine Account Password (legacy Basic auth)", type: "password", placeholder: "Enter password" },
+  ],
+  expedia: [
+    { key: "apiKey",    label: "Username (OAuth2 client ID, e.g. \"EQC...\")", placeholder: "EQC..." },
+    { key: "apiSecret", label: "Password (OAuth2 client secret)", type: "password", placeholder: "Enter Expedia API password" },
   ],
   ai: [
     { key: "provider",        label: "AI Provider",        placeholder: "openai"              },
@@ -72,17 +84,17 @@ function SettingField({ label, value, onChange, type = "text", placeholder }: {
   const isSecret = type === "password";
   return (
     <div>
-      <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
+      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">{label}</label>
       <div className="relative">
         <input
           type={isSecret && !show ? "password" : "text"}
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full px-4 py-2.5 bg-slate-900 border border-slate-600 rounded-xl text-white text-sm placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition pr-10"
+          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl text-slate-900 dark:text-white text-sm placeholder-slate-300 dark:placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition pr-10"
         />
         {isSecret && (
-          <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
+          <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
             {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
         )}
@@ -93,7 +105,7 @@ function SettingField({ label, value, onChange, type = "text", placeholder }: {
 
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState("general");
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, Record<string, string>>>({});
   const [dirty, setDirty]   = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
@@ -103,15 +115,15 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (data?.settings) {
-      const flat: Record<string, string> = {};
-      Object.values(data.settings).forEach((section: any) => {
-        if (typeof section === "object" && section !== null) {
-          Object.entries(section).forEach(([k, v]) => {
-            flat[k] = String(v ?? "");
-          });
+      const bySection: Record<string, Record<string, string>> = {};
+      Object.entries(data.settings).forEach(([section, fields]: [string, any]) => {
+        if (typeof fields === "object" && fields !== null) {
+          const flat: Record<string, string> = {};
+          Object.entries(fields).forEach(([k, v]) => { flat[k] = String(v ?? ""); });
+          bySection[section] = flat;
         }
       });
-      setValues(flat);
+      setValues(bySection);
       setDirty(false);
     }
   }, [data]);
@@ -119,8 +131,9 @@ export default function SettingsPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       const fields = SECTION_FIELDS[activeSection] ?? [];
+      const sectionValues = values[activeSection] ?? {};
       const payload: Record<string, string> = {};
-      fields.forEach(f => { payload[f.key] = values[f.key] ?? ""; });
+      fields.forEach(f => { payload[f.key] = sectionValues[f.key] ?? ""; });
       return superAdminApi.updateSettings(activeSection, payload);
     },
     onSuccess: () => { toast.success("Settings saved"); setDirty(false); refetch(); },
@@ -128,20 +141,21 @@ export default function SettingsPage() {
   });
 
   const handleChange = (key: string, val: string) => {
-    setValues(v => ({ ...v, [key]: val }));
+    setValues(v => ({ ...v, [activeSection]: { ...(v[activeSection] ?? {}), [key]: val } }));
     setDirty(true);
   };
 
   const fields = SECTION_FIELDS[activeSection] ?? [];
+  const sectionValues = values[activeSection] ?? {};
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Global Settings</h1>
-          <p className="text-sm text-slate-400 mt-1">Platform-wide configuration</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Global Settings</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Platform-wide configuration</p>
         </div>
-        <button onClick={() => refetch()} className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 hover:text-white transition">
+        <button onClick={() => refetch()} className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
@@ -155,7 +169,7 @@ export default function SettingsPage() {
                 className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                   activeSection === s.id
                     ? "bg-violet-600/20 text-violet-400 border border-violet-600/40"
-                    : "text-slate-400 hover:text-white hover:bg-slate-800"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800"
                 }`}>
                 {s.label}
               </button>
@@ -164,15 +178,15 @@ export default function SettingsPage() {
         </div>
 
         {/* Content */}
-        <div className="flex-1 bg-slate-800 border border-slate-700 rounded-2xl p-6">
+        <div className="flex-1 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-6">
           {isLoading ? (
             <div className="space-y-4">
-              {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 rounded-xl bg-slate-700 animate-pulse" />)}
+              {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 rounded-xl bg-slate-100 dark:bg-slate-700 animate-pulse" />)}
             </div>
           ) : (
             <>
               <div className="flex items-center justify-between mb-5">
-                <h2 className="text-base font-semibold text-white">{SECTIONS.find(s => s.id === activeSection)?.label}</h2>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">{SECTIONS.find(s => s.id === activeSection)?.label}</h2>
                 {dirty && (
                   <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}
                     className="flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition disabled:opacity-50">
@@ -183,12 +197,12 @@ export default function SettingsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 {fields.map(f => (
-                  <SettingField key={f.key} label={f.label} value={values[f.key] ?? ""} onChange={v => handleChange(f.key, v)}
+                  <SettingField key={f.key} label={f.label} value={sectionValues[f.key] ?? ""} onChange={v => handleChange(f.key, v)}
                     type={f.type} placeholder={f.placeholder} />
                 ))}
               </div>
               {dirty && (
-                <div className="mt-5 pt-4 border-t border-slate-700 flex justify-end">
+                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-end">
                   <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}
                     className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition disabled:opacity-50 shadow">
                     {saveMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : <><Save className="w-4 h-4" /> Save Changes</>}

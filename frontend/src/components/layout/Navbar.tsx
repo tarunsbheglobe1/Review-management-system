@@ -5,13 +5,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Bell, Search, Sun, Moon, RefreshCw, Menu,
   Check, Trash2, Star, MessageSquare, AlertCircle, X,
+  Building2, ChevronDown, CheckCircle2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
-import { googleApi, notificationsApi } from "@/lib/api";
+import { googleApi, notificationsApi, propertiesApi } from "@/lib/api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { formatRelativeTime } from "@/lib/utils";
+import { formatRelativeTime, cn } from "@/lib/utils";
+
+interface Property { id: string; name: string; propertyType: string; city: string; country: string; }
 
 const routeLabels: Record<string, { title: string; description: string }> = {
   "/dashboard":   { title: "Dashboard",  description: "Overview of your review performance" },
@@ -51,19 +54,48 @@ export function Navbar({ onMobileMenuOpen }: NavbarProps) {
   const [searchQuery, setSearchQuery]       = useState("");
   const [notifOpen, setNotifOpen]           = useState(false);
   const notifRef                            = useRef<HTMLDivElement>(null);
+  const [propOpen, setPropOpen]             = useState(false);
+  const propRef                             = useRef<HTMLDivElement>(null);
 
   const routeInfo = routeLabels[pathname] || { title: "eGlobe Reviews", description: "" };
 
-  // Close dropdown when clicking outside
+  // Close dropdowns when clicking outside
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
       }
+      if (propRef.current && !propRef.current.contains(e.target as Node)) {
+        setPropOpen(false);
+      }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
+
+  const { data: propData } = useQuery({
+    queryKey: ["properties"],
+    queryFn: async () => {
+      const r = await propertiesApi.getAll();
+      return r.data.data as { properties: Property[]; activeId: string | null; businessName: string | null };
+    },
+    staleTime: 30_000,
+  });
+  const properties = propData?.properties ?? [];
+  const activeProp = properties.find(p => p.id === propData?.activeId);
+  // No Super-Admin-managed property set up yet — show the tenant's own
+  // business/hotel name instead of hiding the indicator entirely.
+  const displayName = activeProp?.name ?? propData?.businessName ?? null;
+
+  const activatePropertyMutation = useMutation({
+    mutationFn: (id: string) => propertiesApi.activate(id),
+    onSuccess: (_, id) => {
+      qc.invalidateQueries({ queryKey: ["properties"] });
+      const name = properties.find(p => p.id === id)?.name ?? "Property";
+      toast.success(`Switched to "${name}"`);
+      setPropOpen(false);
+    },
+  });
 
   const { data: notifData } = useQuery({
     queryKey: ["notifications"],
@@ -129,6 +161,61 @@ export function Navbar({ onMobileMenuOpen }: NavbarProps) {
               <p className="text-xs text-muted-foreground mt-0.5 hidden sm:block">{routeInfo.description}</p>
             )}
           </div>
+
+          {/* Active property + switcher (falls back to the business/hotel name when no
+              Super-Admin-managed property has been set up yet) */}
+          {displayName && (
+            <div ref={propRef} className="relative hidden sm:block pl-3 ml-1 border-l border-border">
+              <button
+                onClick={() => properties.length > 1 && setPropOpen(o => !o)}
+                className={cn(
+                  "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors",
+                  properties.length > 1 ? "hover:bg-accent cursor-pointer" : "cursor-default"
+                )}
+                title={activeProp ? undefined : "Set up as a property in Settings via your Super Admin"}
+              >
+                <Building2 className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />
+                <span className="text-xs font-medium text-foreground max-w-[140px] truncate">{displayName}</span>
+                {properties.length > 1 && (
+                  <ChevronDown className={cn("w-3 h-3 text-muted-foreground transition-transform", propOpen && "rotate-180")} />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {propOpen && properties.length > 1 && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute left-0 top-full mt-2 w-64 bg-popover border border-border rounded-xl shadow-2xl overflow-hidden z-50"
+                  >
+                    <div className="max-h-64 overflow-y-auto py-1">
+                      {properties.map(p => (
+                        <button
+                          key={p.id}
+                          onClick={() => p.id !== activeProp?.id && activatePropertyMutation.mutate(p.id)}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent transition-colors",
+                            p.id === activeProp?.id && "bg-violet-50 dark:bg-violet-900/20"
+                          )}
+                        >
+                          <Building2 className={cn("w-3.5 h-3.5 flex-shrink-0", p.id === activeProp?.id ? "text-violet-500" : "text-muted-foreground")} />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-medium text-foreground truncate">{p.name}</p>
+                            {(p.city || p.country) && (
+                              <p className="text-[10px] text-muted-foreground truncate">{[p.city, p.country].filter(Boolean).join(", ")}</p>
+                            )}
+                          </div>
+                          {p.id === activeProp?.id && <CheckCircle2 className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />}
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
         </div>
 
         {/* Right: Actions */}

@@ -51,10 +51,15 @@ export interface BookingComRawReview {
   reservation_id?: number | string | null;
   created_timestamp: string; // "2018-05-13 12:16:33"
   last_change_timestamp: string;
-  content: BookingComReviewContent;
+  content: BookingComReviewContent | null;
   scoring: BookingComReviewScoring;
-  reviewer: BookingComReviewer;
+  reviewer: BookingComReviewer | null;
   reply?: BookingComReviewReply | null;
+  // Booking.com's single-review endpoint (GET .../reviews/{Review_ID}) names this
+  // field `response` instead of `reply` (the list endpoint uses `reply`) — same
+  // shape, different key, per their own docs. Normalized onto `reply` in
+  // bookingApiClient.fetchReview() so the rest of the app only deals with one name.
+  response?: BookingComReviewReply | null;
 }
 
 // GET /review-api/properties/{Hotel_ID}/reviews

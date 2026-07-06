@@ -1,14 +1,14 @@
 import { Router, Response } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { authenticate, AuthRequest } from "../middleware/auth";
+import { authenticate, requireTenant, AuthRequest } from "../middleware/auth";
 import { asyncHandler } from "../middleware/errorHandler";
 import { GoogleService } from "../services/GoogleService";
 import { logger } from "../utils/logger";
 import { normalizeString } from "../utils/params";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, requireTenant);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/reviews
@@ -17,6 +17,7 @@ router.use(authenticate);
 router.get(
   "/",
   asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const page = normalizeString(req.query.page) ?? "1";
     const limit = normalizeString(req.query.limit) ?? "12";
     const search = normalizeString(req.query.search);
@@ -32,7 +33,7 @@ router.get(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     // Build Prisma where clause
-    const where: any = {};
+    const where: any = { businessId };
 
     if (search) {
       where.OR = [
@@ -68,22 +69,31 @@ router.get(
         orderBy,
         skip,
         take: limitNum,
-        include: {
-          reply: true,
-          aiReplies: {
-            orderBy: { createdAt: "desc" },
-            take: 1,
-          },
-        },
+        include: { reply: true },
       }),
       prisma.review.count({ where }),
     ]);
+
+    // AiReplyHistory.reviewId is polymorphic (also used by Booking.com/Expedia
+    // reviews) — no Prisma relation exists for it, so it's joined manually here.
+    const aiReplies = reviews.length
+      ? await prisma.aiReplyHistory.findMany({
+          where: { channel: "google", reviewId: { in: reviews.map((r) => r.id) } },
+          orderBy: { createdAt: "desc" },
+        })
+      : [];
+    const aiRepliesByReviewId = new Map<string, typeof aiReplies>();
+    for (const ai of aiReplies) {
+      const list = aiRepliesByReviewId.get(ai.reviewId) ?? [];
+      if (list.length < 1) list.push(ai); // only the latest is needed, mirrors the old `take: 1`
+      aiRepliesByReviewId.set(ai.reviewId, list);
+    }
 
     // Mark fetched reviews as seen
     const newIds = reviews.filter((r: any) => r.isNew).map((r: any) => r.id);
     if (newIds.length > 0) {
       await prisma.review.updateMany({
-        where: { id: { in: newIds } },
+        where: { id: { in: newIds }, businessId },
         data:  { isNew: false },
       });
     }
@@ -94,6 +104,7 @@ router.get(
         reviews: reviews.map((r: any) => ({
           ...r,
           keywords: safeParseJson(r.keywords, []),
+          aiReplies: aiRepliesByReviewId.get(r.id) ?? [],
         })),
         total,
         page:       pageNum,
@@ -111,9 +122,11 @@ router.get(
 router.get(
   "/export",
   asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const format = typeof req.query.format === "string" ? req.query.format : "csv";
 
     const reviews = await prisma.review.findMany({
+      where:   { businessId },
       orderBy: { publishedAt: "desc" },
       include: { reply: true },
     });
@@ -151,36 +164,45 @@ router.get(
 router.get(
   "/:id",
   asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const id = normalizeString(req.params.id);
     if (!id) {
       return res.status(400).json({ success: false, error: "Invalid review id" });
     }
 
-    const review = await prisma.review.findUnique({
-      where:   { id },
-      include: { reply: true, aiReplies: { orderBy: { createdAt: "desc" }, take: 5 } },
+    const review = await prisma.review.findFirst({
+      where:   { id, businessId },
+      include: { reply: true },
     });
 
     if (!review) {
       return res.status(404).json({ success: false, error: "Review not found" });
     }
 
+    const aiReplies = await prisma.aiReplyHistory.findMany({
+      where: { channel: "google", reviewId: review.id },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+
     return res.json({
       success: true,
-      data: { ...review, keywords: safeParseJson(review.keywords, []) },
+      data: { ...review, aiReplies, keywords: safeParseJson(review.keywords, []) },
     });
   }),
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POST /api/reviews/sync  — trigger a manual Google sync
+// POST /api/reviews/sync  — trigger a manual Google sync for this tenant
 // ─────────────────────────────────────────────────────────────────────────────
 
 router.post(
   "/sync",
-  asyncHandler(async (_req: AuthRequest, res: Response) => {
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const syncLog = await prisma.syncLog.create({
       data: {
+        businessId,
         status:      "IN_PROGRESS",
         triggeredBy: "manual",
       },
@@ -189,7 +211,7 @@ router.post(
     const start = Date.now();
 
     try {
-      const result   = await GoogleService.syncReviews();
+      const result   = await GoogleService.syncReviews(businessId);
       const duration = (Date.now() - start) / 1000;
 
       const updated = await prisma.syncLog.update({
@@ -207,6 +229,7 @@ router.post(
 
       logger.info("Manual sync completed", {
         syncId:     syncLog.id,
+        businessId,
         source:     result.source,
         newReviews: result.newReviews,
         total:      result.totalSynced,
@@ -247,6 +270,7 @@ const replySchema = z.object({
 router.post(
   "/:id/reply",
   asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const parsed = replySchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ success: false, error: "Validation failed", details: parsed.error.errors });
@@ -257,7 +281,7 @@ router.post(
       return res.status(400).json({ success: false, error: "Invalid review id" });
     }
 
-    const review = await prisma.review.findUnique({ where: { id: reviewId } });
+    const review = await prisma.review.findFirst({ where: { id: reviewId, businessId } });
     if (!review) {
       return res.status(404).json({ success: false, error: "Review not found" });
     }
@@ -286,13 +310,13 @@ router.post(
 
     if (!isPlacesReview && review.googleReviewId) {
       try {
-        const creds       = await GoogleService.getCredentials();
-        const accessToken = await GoogleService.getValidAccessToken();
+        const creds       = await GoogleService.getCredentials(businessId);
+        const accessToken = await GoogleService.getValidAccessToken(businessId);
         const isPlaceholder = (v: string | null | undefined) => !v || v.includes("your_") || v.includes("your-");
 
         if (accessToken && creds.accountId && !isPlaceholder(creds.accountId) && creds.locationId && !isPlaceholder(creds.locationId)) {
           const reviewName = `${creds.accountId}/${creds.locationId}/reviews/${review.googleReviewId}`;
-          await GoogleService.postReplyToGoogle(reviewName, parsed.data.text);
+          await GoogleService.postReplyToGoogle(businessId, reviewName, parsed.data.text);
           postedToGoogle = true;
           reply = await prisma.reviewReply.update({
             where: { reviewId },
@@ -310,6 +334,7 @@ router.post(
     // Create notification
     await prisma.notification.create({
       data: {
+        businessId,
         type:     "REPLY_POSTED",
         title:    `Reply to ${review.reviewerName}'s review`,
         message:  postedToGoogle
@@ -342,14 +367,24 @@ router.post(
 router.put(
   "/:id/reply/:replyId",
   asyncHandler(async (req: AuthRequest, res: Response) => {
+    const businessId = req.businessId!;
     const { text } = req.body;
     if (!text?.trim()) {
       return res.status(400).json({ success: false, error: "Reply text required" });
     }
 
-    const replyId = normalizeString(req.params.replyId);
-    if (!replyId) {
+    const reviewId = normalizeString(req.params.id);
+    const replyId  = normalizeString(req.params.replyId);
+    if (!replyId || !reviewId) {
       return res.status(400).json({ success: false, error: "Invalid reply id" });
+    }
+
+    // Ownership check: the reply's parent review must belong to this tenant.
+    const existing = await prisma.reviewReply.findFirst({
+      where: { id: replyId, reviewId, review: { businessId } },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: "Reply not found" });
     }
 
     const reply = await prisma.reviewReply.update({
@@ -368,9 +403,19 @@ router.put(
 router.delete(
   "/:id/reply/:replyId",
   asyncHandler(async (req: AuthRequest, res: Response) => {
-    const replyId = normalizeString(req.params.replyId);
-    if (!replyId) {
+    const businessId = req.businessId!;
+    const reviewId = normalizeString(req.params.id);
+    const replyId  = normalizeString(req.params.replyId);
+    if (!replyId || !reviewId) {
       return res.status(400).json({ success: false, error: "Invalid reply id" });
+    }
+
+    // Ownership check: the reply's parent review must belong to this tenant.
+    const existing = await prisma.reviewReply.findFirst({
+      where: { id: replyId, reviewId, review: { businessId } },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: "Reply not found" });
     }
 
     await prisma.reviewReply.delete({ where: { id: replyId } });

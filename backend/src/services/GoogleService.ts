@@ -78,25 +78,52 @@ export class GoogleService {
 
   // ── Credentials ─────────────────────────────────────────────────────────────
 
-  /** Read Google credentials from the settings table, falling back to env vars */
-  static async getCredentials(): Promise<GoogleCredentials> {
-    const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
-    const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
+  /**
+   * Read Google credentials, falling back to env vars.
+   * - apiKey/clientId/clientSecret are platform-wide, set once by the Super Admin
+   *   (GlobalSetting "google" section) — one Google Cloud OAuth app for the platform.
+   * - placeId is per-tenant (each property has its own Google listing) — read
+   *   from the Business record when a businessId is given.
+   * - accountId/locationId (OAuth Business Profile connection) are per-tenant too,
+   *   read from that tenant's own GoogleAuth row (see getValidAccessToken /
+   *   saveDiscoveredCredentials) — each hotel connects its own Google account.
+   */
+  static async getCredentials(businessId?: string): Promise<GoogleCredentials> {
+    const globalRow  = await prisma.globalSetting.findUnique({ where: { section: "google" } });
+    const globalData = globalRow ? (JSON.parse(globalRow.data) as Record<string, string>) : {};
+
+    let placeId    = "";
+    let accountId  = "";
+    let locationId = "";
+    if (businessId) {
+      const biz = await prisma.business.findUnique({ where: { id: businessId }, select: { placeId: true } });
+      placeId = biz?.placeId ?? "";
+
+      const auth = await prisma.googleAuth.findFirst({ where: { businessId } });
+      accountId  = auth?.accountId  ?? "";
+      locationId = auth?.locationId ?? "";
+    }
 
     return {
-      apiKey:       data.apiKey       || process.env.GOOGLE_API_KEY                || "",
-      clientId:     data.clientId     || process.env.GOOGLE_CLIENT_ID              || "",
-      clientSecret: data.clientSecret || process.env.GOOGLE_CLIENT_SECRET          || "",
-      placeId:      data.placeId      || process.env.GOOGLE_PLACE_ID               || "",
-      accountId:    data.accountId    || process.env.GOOGLE_BUSINESS_ACCOUNT_ID    || "",
-      locationId:   data.locationId   || process.env.GOOGLE_LOCATION_ID            || "",
+      apiKey:       globalData.apiKey       || process.env.GOOGLE_API_KEY                || "",
+      clientId:     globalData.clientId     || process.env.GOOGLE_CLIENT_ID              || "",
+      clientSecret: globalData.clientSecret || process.env.GOOGLE_CLIENT_SECRET          || "",
+      placeId:      placeId                 || process.env.GOOGLE_PLACE_ID               || "",
+      accountId:    accountId               || process.env.GOOGLE_BUSINESS_ACCOUNT_ID    || "",
+      locationId:   locationId              || process.env.GOOGLE_LOCATION_ID            || "",
     };
   }
 
   // ── OAuth ────────────────────────────────────────────────────────────────────
 
-  /** Generate the Google OAuth consent screen URL */
-  static async buildAuthUrl(redirectUri: string): Promise<string | null> {
+  /**
+   * Generate the Google OAuth consent screen URL.
+   * `state` should be a signed token carrying the initiating tenant's businessId
+   * (see google.ts signOAuthState/verifyOAuthState) so the public /callback route
+   * — which Google redirects to with no auth context — knows which tenant to
+   * attribute the resulting connection to.
+   */
+  static async buildAuthUrl(redirectUri: string, state?: string): Promise<string | null> {
     const creds = await this.getCredentials();
     if (!creds.clientId) return null;
 
@@ -107,6 +134,7 @@ export class GoogleService {
       scope:         OAUTH_SCOPES,
       access_type:   "offline",
       prompt:        "consent",
+      ...(state ? { state } : {}),
     });
 
     return `${OAUTH_AUTH_BASE}?${params.toString()}`;
@@ -156,9 +184,9 @@ export class GoogleService {
     return response.data;
   }
 
-  /** Get a valid access token, refreshing if expired */
-  static async getValidAccessToken(): Promise<string | null> {
-    const auth = await prisma.googleAuth.findFirst();
+  /** Get a valid access token for this tenant's connected Google account, refreshing if expired */
+  static async getValidAccessToken(businessId: string): Promise<string | null> {
+    const auth = await prisma.googleAuth.findFirst({ where: { businessId } });
     if (!auth?.refreshToken) return null;
 
     const FIVE_MINUTES = 5 * 60 * 1000;
@@ -199,14 +227,24 @@ export class GoogleService {
     accessToken: string,
   ): Promise<Array<{ name: string; title?: string; locationName?: string; metadata?: { placeId?: string } }>> {
     // Try mybusinessbusinessinformation.googleapis.com (newer, requires GBP API approval)
+    // Agency accounts can list hundreds of locations — must follow nextPageToken,
+    // otherwise anything past the first 100 is silently invisible to discovery
+    // (this is how a tenant's real listing got missed and a wrong fallback
+    // location got saved instead).
     try {
-      const { data } = await axios.get(`${BUSINESS_INFO_BASE}/${accountName}/locations`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: { pageSize: 100, readMask: "name,title,metadata" },
-      });
-      if (data.locations?.length) {
-        logger.info(`Fetched ${data.locations.length} locations via Business Information API`);
-        return data.locations as Array<{ name: string; title?: string; locationName?: string }>;
+      const all: Array<{ name: string; title?: string; locationName?: string; metadata?: { placeId?: string } }> = [];
+      let pageToken: string | undefined;
+      do {
+        const { data } = await axios.get(`${BUSINESS_INFO_BASE}/${accountName}/locations`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          params: { pageSize: 100, readMask: "name,title,metadata", ...(pageToken ? { pageToken } : {}) },
+        });
+        if (data.locations?.length) all.push(...data.locations);
+        pageToken = data.nextPageToken;
+      } while (pageToken);
+      if (all.length) {
+        logger.info(`Fetched ${all.length} location(s) via Business Information API`);
+        return all;
       }
     } catch (infoErr: unknown) {
       const msg = (infoErr as any)?.response?.data?.error?.message ?? String(infoErr);
@@ -214,11 +252,17 @@ export class GoogleService {
     }
     // Fallback to legacy mybusiness.googleapis.com/v4
     try {
-      const { data } = await axios.get(`${BUSINESS_API_BASE}/${accountName}/locations`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: { pageSize: 100 },
-      });
-      return (data.locations ?? []) as Array<{ name: string; title?: string; locationName?: string }>;
+      const all: Array<{ name: string; title?: string; locationName?: string }> = [];
+      let pageToken: string | undefined;
+      do {
+        const { data } = await axios.get(`${BUSINESS_API_BASE}/${accountName}/locations`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          params: { pageSize: 100, ...(pageToken ? { pageToken } : {}) },
+        });
+        if (data.locations?.length) all.push(...data.locations);
+        pageToken = data.nextPageToken;
+      } while (pageToken);
+      return all;
     } catch (legacyErr: unknown) {
       const msg = (legacyErr as any)?.response?.data?.error?.message ?? String(legacyErr);
       logger.warn(`Legacy Business API locations also failed: ${msg}`);
@@ -246,18 +290,15 @@ export class GoogleService {
     return allReviews;
   }
 
-  /** Persist auto-discovered accountId and locationId to the settings table */
-  private static async saveDiscoveredCredentials(accountId: string, locationId: string): Promise<void> {
-    const row  = await prisma.settings.findFirst({ where: { businessId: null, section: "google" } });
-    const data = row ? (JSON.parse(row.data) as Record<string, string>) : {};
-    data.accountId  = accountId;
-    data.locationId = locationId;
-    if (row) {
-      await prisma.settings.update({ where: { id: row.id }, data: { data: JSON.stringify(data) } });
+  /** Persist auto-discovered accountId and locationId to this tenant's GoogleAuth row */
+  private static async saveDiscoveredCredentials(businessId: string, accountId: string, locationId: string): Promise<void> {
+    const existing = await prisma.googleAuth.findFirst({ where: { businessId } });
+    if (existing) {
+      await prisma.googleAuth.update({ where: { id: existing.id }, data: { accountId, locationId } });
     } else {
-      await prisma.settings.create({ data: { businessId: null, section: "google", data: JSON.stringify(data) } });
+      await prisma.googleAuth.create({ data: { businessId, accountId, locationId } });
     }
-    logger.info(`Saved discovered credentials — accountId: ${accountId}, locationId: ${locationId}`);
+    logger.info(`Saved discovered credentials for business ${businessId} — accountId: ${accountId}, locationId: ${locationId}`);
   }
 
   // ── Business Profile API ──────────────────────────────────────────────────────
@@ -293,8 +334,8 @@ export class GoogleService {
   }
 
   /** Post a reply to Google Business Profile */
-  static async postReplyToGoogle(reviewName: string, replyText: string): Promise<void> {
-    const accessToken = await this.getValidAccessToken();
+  static async postReplyToGoogle(businessId: string, reviewName: string, replyText: string): Promise<void> {
+    const accessToken = await this.getValidAccessToken(businessId);
     if (!accessToken) throw new Error("Not authenticated with Google. Reconnect in Integrations.");
 
     await axios.put(
@@ -349,7 +390,7 @@ export class GoogleService {
 
   // ── Upsert helpers ────────────────────────────────────────────────────────────
 
-  private static async upsertBusinessReview(review: BusinessReview): Promise<"new" | "updated" | "unchanged"> {
+  private static async upsertBusinessReview(review: BusinessReview, businessId: string): Promise<"new" | "updated" | "unchanged"> {
     const rating        = STAR_TO_INT[review.starRating] ?? 3;
     const googleReviewId = review.name?.split("/").pop() || review.reviewId;
     const publishedAt   = new Date(review.createTime);
@@ -360,6 +401,7 @@ export class GoogleService {
     if (!existing) {
       const created = await prisma.review.create({
         data: {
+          businessId,
           googleReviewId,
           reviewerName:     review.reviewer.displayName,
           reviewerPhotoUrl: review.reviewer.profilePhotoUrl ?? null,
@@ -378,6 +420,7 @@ export class GoogleService {
       if (rating <= 2) {
         await prisma.notification.create({
           data: {
+            businessId,
             type:    "NEGATIVE_REVIEW",
             title:   `⚠️ New ${rating}-star review`,
             message: `${review.reviewer.displayName} left a ${rating}-star review that needs attention.`,
@@ -387,6 +430,7 @@ export class GoogleService {
 
       // Auto-generate AI reply suggestion in background (fire-and-forget)
       AiService.autoGenerateForReview(
+        businessId,
         created.id,
         review.comment ?? "",
         rating,
@@ -408,7 +452,7 @@ export class GoogleService {
     return "unchanged";
   }
 
-  private static async upsertPlacesReview(review: PlacesReview, placeId: string): Promise<"new" | "unchanged"> {
+  private static async upsertPlacesReview(review: PlacesReview, placeId: string, businessId: string): Promise<"new" | "unchanged"> {
     // Build a stable ID from place + author + time
     const googleReviewId = `places_${placeId}_${review.time}_${review.author_name.replace(/\W/g, "_").substring(0, 30)}`;
     const publishedAt    = new Date(review.time * 1000);
@@ -418,6 +462,7 @@ export class GoogleService {
 
     await prisma.review.create({
       data: {
+        businessId,
         googleReviewId,
         reviewerName:     review.author_name,
         reviewerPhotoUrl: review.profile_photo_url ?? null,
@@ -434,6 +479,7 @@ export class GoogleService {
     if (review.rating <= 2) {
       await prisma.notification.create({
         data: {
+          businessId,
           type:    "NEGATIVE_REVIEW",
           title:   `⚠️ New ${review.rating}-star review`,
           message: `${review.author_name} left a ${review.rating}-star review that needs attention.`,
@@ -447,12 +493,12 @@ export class GoogleService {
   // ── Main sync ──────────────────────────────────────────────────────────────────
 
   /**
-   * Primary sync entry point.
+   * Primary sync entry point — scoped to one tenant.
    * 1. Try Business Profile API (OAuth) — all reviews + reply data
-   * 2. Fall back to Places API (API key) — up to ~10 reviews (dual sort)
+   * 2. Fall back to Places API (API key + this tenant's Place ID) — up to ~10 reviews (dual sort)
    */
-  static async syncReviews(): Promise<SyncResult> {
-    const creds = await this.getCredentials();
+  static async syncReviews(businessId: string): Promise<SyncResult> {
+    const creds = await this.getCredentials(businessId);
 
     // Validate we have at minimum an API key and Place ID
     if (!creds.apiKey && !creds.placeId) {
@@ -468,7 +514,7 @@ export class GoogleService {
     let totalSynced    = 0;
 
     // ── Try Business Profile API ────────────────────────────────────────────────
-    const accessToken = await this.getValidAccessToken();
+    const accessToken = await this.getValidAccessToken(businessId);
 
     // Treat placeholder env-var values as "not configured"
     const isPlaceholder = (v: string) => !v || v.includes("your_") || v.includes("your-");
@@ -476,23 +522,36 @@ export class GoogleService {
     if (isPlaceholder(creds.locationId)) creds.locationId = "";
 
     if (accessToken) {
-      // Auto-discover accountId/locationId — search ALL accounts (incl. LOCATION_GROUP)
+      // Auto-discover accountId/locationId — but ONLY accept a location whose
+      // Google metadata.placeId matches this tenant's configured Place ID. The
+      // connected Google account may manage several (or unrelated) locations —
+      // silently taking "the first one found" previously caused reviews to be
+      // pulled from a completely different property than the tenant configured
+      // (e.g. two unrelated tenants both got matched to the same random location
+      // because that's what the connecting Google account happened to manage).
       if (!creds.accountId || !creds.locationId) {
         try {
-          logger.info("accountId/locationId not configured — scanning all accounts for locations...");
+          logger.info("accountId/locationId not configured — scanning accounts for a location matching this tenant's Place ID...");
           const accounts = await this.fetchAccounts(accessToken);
 
-          // Try each account until we find one with locations
+          let matched: { accountId: string; locationId: string } | null = null;
           for (const account of accounts) {
             const locations = await this.fetchLocations(account.name, accessToken);
-            if (locations.length > 0) {
-              creds.accountId = account.name;
-              const parts = locations[0].name.split("/");
-              creds.locationId = parts.slice(-2).join("/"); // "locations/456"
-              await this.saveDiscoveredCredentials(creds.accountId, creds.locationId);
-              logger.info(`Auto-discovered: accountId=${creds.accountId}, locationId=${creds.locationId}`);
+            const match = creds.placeId ? locations.find(l => l.metadata?.placeId === creds.placeId) : undefined;
+            if (match) {
+              const parts = match.name.split("/");
+              matched = { accountId: account.name, locationId: parts.slice(-2).join("/") };
               break;
             }
+          }
+
+          if (matched) {
+            creds.accountId  = matched.accountId;
+            creds.locationId = matched.locationId;
+            await this.saveDiscoveredCredentials(businessId, creds.accountId, creds.locationId);
+            logger.info(`Auto-discovered matching location: accountId=${creds.accountId}, locationId=${creds.locationId}`);
+          } else {
+            logger.warn(`Connected Google account has no location matching this tenant's Place ID (${creds.placeId || "not set"}) — falling back to Places API. Use Settings → Discover Account for details, or reconnect with the Google account that manages this property's listing.`);
           }
         } catch (discoverErr) {
           logger.warn("Auto-discovery of account/location failed:", String(discoverErr));
@@ -506,7 +565,7 @@ export class GoogleService {
         const reviews = await this.fetchBusinessReviews(creds.accountId, creds.locationId, accessToken);
 
         for (const review of reviews) {
-          const result = await this.upsertBusinessReview(review);
+          const result = await this.upsertBusinessReview(review, businessId);
           if (result === "new")      newReviews++;
           if (result === "updated")  updatedReviews++;
           totalSynced++;
@@ -514,7 +573,15 @@ export class GoogleService {
 
         logger.info(`Business Profile sync done: ${newReviews} new, ${updatedReviews} updated, ${totalSynced} total`);
 
-        return { newReviews, updatedReviews, totalSynced, source: "business_profile" };
+        // Google's legacy Business Profile reviews endpoint has been known to return
+        // HTTP 200 with an empty review list for accounts it silently restricts,
+        // rather than an error — treating that as a final, successful sync would
+        // permanently starve this tenant of the Places API fallback below. Only
+        // trust Business Profile as authoritative when it actually returned something.
+        if (totalSynced > 0) {
+          return { newReviews, updatedReviews, totalSynced, source: "business_profile" };
+        }
+        logger.warn("Business Profile API returned 0 reviews — falling back to Places API in case this location's review access is restricted");
       } catch (err: unknown) {
         const axiosErr = (err as any)?.response;
         const errData  = axiosErr?.data?.error;
@@ -528,7 +595,7 @@ export class GoogleService {
           try {
             const reviews = await this.fetchReviewsViaInfoApi(creds.locationId, accessToken);
             for (const review of reviews) {
-              const result = await this.upsertBusinessReview(review);
+              const result = await this.upsertBusinessReview(review, businessId);
               if (result === "new")     newReviews++;
               if (result === "updated") updatedReviews++;
               totalSynced++;
@@ -557,7 +624,7 @@ export class GoogleService {
         const reviews = await this.fetchPlacesReviews(creds.placeId, creds.apiKey);
 
         for (const review of reviews) {
-          const result = await this.upsertPlacesReview(review, creds.placeId);
+          const result = await this.upsertPlacesReview(review, creds.placeId, businessId);
           if (result === "new") newReviews++;
           totalSynced++;
         }

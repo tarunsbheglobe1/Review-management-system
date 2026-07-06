@@ -18,14 +18,14 @@ function Widget({ title, value, sub, icon: Icon, color, href }: {
   icon: React.ElementType; color: string; href?: string;
 }) {
   const content = (
-    <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5 hover:border-slate-600 transition-colors h-full">
+    <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5 hover:border-slate-300 dark:hover:border-slate-600 transition-colors h-full">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-xs font-medium text-slate-400 mb-1">{title}</p>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">{title}</p>
           <p className={`text-2xl font-bold ${color}`}>{value}</p>
-          {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
+          {sub && <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{sub}</p>}
         </div>
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-slate-700`}>
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-700`}>
           <Icon className={`w-5 h-5 ${color}`} />
         </div>
       </div>
@@ -59,23 +59,23 @@ export default function SuperAdminDashboard() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Platform Dashboard</h1>
-          <p className="text-sm text-slate-400 mt-1">Real-time overview of all tenants and platform health</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Platform Dashboard</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Real-time overview of all tenants and platform health</p>
         </div>
-        <button onClick={() => refetch()} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 text-sm transition">
+        <button onClick={() => refetch()} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm transition">
           <RefreshCw className="w-4 h-4" /> Refresh
         </button>
       </div>
 
       {isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {Array.from({ length: 10 }).map((_, i) => <div key={i} className="h-28 rounded-2xl bg-slate-800 animate-pulse" />)}
+          {Array.from({ length: 10 }).map((_, i) => <div key={i} className="h-28 rounded-2xl bg-white dark:bg-slate-800 animate-pulse" />)}
         </div>
       ) : (
         <>
           {/* Tenant Stats */}
           <div>
-            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Tenant Overview</h2>
+            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Tenant Overview</h2>
             <motion.div variants={container} initial="hidden" animate="show" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
               <motion.div variants={item}><Widget title="Total Tenants"   value={d?.tenants?.total     ?? 0} icon={Building2}    color="text-violet-400" href="/superadmin/tenants" /></motion.div>
               <motion.div variants={item}><Widget title="Active"          value={d?.tenants?.active    ?? 0} icon={CheckCircle2}  color="text-green-400"  /></motion.div>
@@ -87,21 +87,37 @@ export default function SuperAdminDashboard() {
 
           {/* Platform Stats */}
           <div>
-            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Platform Metrics</h2>
+            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Platform Metrics</h2>
             <motion.div variants={container} initial="hidden" animate="show" className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <motion.div variants={item}><Widget title="Total Users"     value={d?.users?.total            ?? 0} icon={Users}        color="text-blue-400"   href="/superadmin/users" /></motion.div>
-              <motion.div variants={item}><Widget title="Total Reviews"   value={d?.reviews?.total          ?? 0} sub={`${d?.reviews?.thisMonth ?? 0} this month`} icon={Star} color="text-yellow-400" /></motion.div>
-              <motion.div variants={item}><Widget title="AI Replies"      value={d?.ai?.totalReplies        ?? 0} icon={Brain}        color="text-purple-400" /></motion.div>
+              <motion.div variants={item}>
+                <Widget
+                  title="Total Reviews"
+                  value={d?.reviews?.total ?? 0}
+                  sub={`${d?.reviews?.thisMonth ?? 0} this month · Google ${d?.reviews?.channels?.google?.total ?? 0} · Booking.com ${d?.reviews?.channels?.booking?.total ?? 0} · Expedia ${d?.reviews?.channels?.expedia?.total ?? 0}`}
+                  icon={Star}
+                  color="text-yellow-400"
+                />
+              </motion.div>
+              <motion.div variants={item}>
+                <Widget
+                  title="Replies Sent"
+                  value={d?.replies?.total ?? 0}
+                  sub={`Google ${d?.replies?.channels?.google ?? 0} · Booking.com ${d?.replies?.channels?.booking ?? 0} · Expedia ${d?.replies?.channels?.expedia ?? 0}`}
+                  icon={Brain}
+                  color="text-purple-400"
+                />
+              </motion.div>
               <motion.div variants={item}><Widget title="Total Revenue"   value={`$${(d?.revenue?.total ?? 0).toFixed(2)}`} icon={DollarSign} color="text-emerald-400" /></motion.div>
             </motion.div>
           </div>
 
           {/* System Health */}
           <div className="grid md:grid-cols-2 gap-6">
-            <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-4">
-                <Server className="w-4 h-4 text-slate-400" />
-                <h3 className="text-sm font-semibold text-white">System Health</h3>
+                <Server className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">System Health</h3>
                 <StatusDot healthy={health?.overall === "healthy"} />
               </div>
               <div className="space-y-3">
@@ -109,9 +125,9 @@ export default function SuperAdminDashboard() {
                   <div key={key} className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2">
                       <StatusDot healthy={val.status === "healthy"} />
-                      <span className="text-slate-300 capitalize">{key}</span>
+                      <span className="text-slate-600 dark:text-slate-300 capitalize">{key}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-slate-500">
+                    <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500">
                       {val.latencyMs !== undefined && <span>{val.latencyMs}ms</span>}
                       <span className={val.status === "healthy" ? "text-green-400" : "text-red-400"}>{val.status}</span>
                     </div>
@@ -119,19 +135,19 @@ export default function SuperAdminDashboard() {
                 ))}
                 {health?.uptime !== undefined && (
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-400">Uptime</span>
-                    <span className="text-slate-300">{Math.floor(health.uptime / 3600)}h {Math.floor((health.uptime % 3600) / 60)}m</span>
+                    <span className="text-slate-500 dark:text-slate-400">Uptime</span>
+                    <span className="text-slate-600 dark:text-slate-300">{Math.floor(health.uptime / 3600)}h {Math.floor((health.uptime % 3600) / 60)}m</span>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Recent Tenants */}
-            <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-white">Recent Tenants</h3>
+                  <TrendingUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Recent Tenants</h3>
                 </div>
                 <Link href="/superadmin/tenants" className="text-xs text-violet-400 hover:text-violet-300">View all</Link>
               </div>
@@ -139,44 +155,44 @@ export default function SuperAdminDashboard() {
                 {(d?.recentTenants ?? []).slice(0, 5).map((t: any) => (
                   <div key={t.id} className="flex items-center justify-between text-sm">
                     <div>
-                      <Link href={`/superadmin/tenants/${t.id}`} className="text-white font-medium hover:text-violet-400 transition">{t.name}</Link>
-                      <p className="text-[11px] text-slate-500">{t.email}</p>
+                      <Link href={`/superadmin/tenants/${t.id}`} className="text-slate-900 dark:text-white font-medium hover:text-violet-400 transition">{t.name}</Link>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">{t.email}</p>
                     </div>
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                      t.status === "active"    ? "bg-green-900/40 text-green-400" :
-                      t.status === "trial"     ? "bg-amber-900/40 text-amber-400" :
-                      t.status === "suspended" ? "bg-red-900/40 text-red-400"   : "bg-slate-700 text-slate-400"
+                      t.status === "active"    ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400" :
+                      t.status === "trial"     ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400" :
+                      t.status === "suspended" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"   : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
                     }`}>{t.status}</span>
                   </div>
                 ))}
                 {(!d?.recentTenants || d.recentTenants.length === 0) && (
-                  <p className="text-slate-500 text-sm text-center py-4">No tenants yet</p>
+                  <p className="text-slate-400 dark:text-slate-500 text-sm text-center py-4">No tenants yet</p>
                 )}
               </div>
             </div>
           </div>
 
           {/* Recent Logins */}
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
+          <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5">
             <div className="flex items-center gap-2 mb-4">
-              <Activity className="w-4 h-4 text-slate-400" />
-              <h3 className="text-sm font-semibold text-white">Recent User Logins</h3>
+              <Activity className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Recent User Logins</h3>
             </div>
             <div className="space-y-2">
               {(d?.recentLogins ?? []).slice(0, 8).map((u: any) => (
-                <div key={u.id} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-700/50 last:border-0">
+                <div key={u.id} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100 dark:border-slate-700/50 last:border-0">
                   <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-white">
+                    <div className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-900 dark:text-white">
                       {u.name?.charAt(0) || "?"}
                     </div>
                     <div>
-                      <p className="text-slate-200 font-medium">{u.name}</p>
-                      <p className="text-[11px] text-slate-500">{u.email}</p>
+                      <p className="text-slate-700 dark:text-slate-200 font-medium">{u.name}</p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">{u.email}</p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-slate-400">{u.lastLogin ? new Date(u.lastLogin).toLocaleString() : "Never"}</p>
-                    <p className="text-[10px] text-slate-600 capitalize">{u.role}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{u.lastLogin ? new Date(u.lastLogin).toLocaleString() : "Never"}</p>
+                    <p className="text-[10px] text-slate-300 dark:text-slate-600 capitalize">{u.role}</p>
                   </div>
                 </div>
               ))}

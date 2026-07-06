@@ -244,9 +244,16 @@ function IntegrationSection() {
     mutationFn: () => googleApi.discoverAccount().then((r) => r.data),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["google-status"] });
-      toast.success("Business account configured!", {
-        description: res.message ?? "Account and location auto-detected.",
-      });
+      if (res.data?.matchedByPlaceId) {
+        toast.success("Business account configured!", {
+          description: res.message ?? "Account and location auto-detected.",
+        });
+      } else {
+        toast.warning("Connected, but couldn't confirm it's the right listing", {
+          description: `We couldn't match "${res.data?.locationTitle ?? "the detected location"}" to this property's Place ID — your Google account may manage a different business. If reviews look wrong, reconnect using the Google account that manages this exact property's listing.`,
+          duration: 12000,
+        });
+      }
     },
     onError: (err: unknown) => {
       const msg =
@@ -577,8 +584,6 @@ function GoogleSettings({ initialData }: { initialData: Record<string, unknown> 
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [form, setForm] = useState({
-    apiKey:     "",
-    placeId:    String(initialData.placeId    ?? ""),
     accountId:  String(initialData.accountId  ?? ""),
     locationId: String(initialData.locationId ?? ""),
   });
@@ -642,16 +647,13 @@ function GoogleSettings({ initialData }: { initialData: Record<string, unknown> 
       <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-lg p-3 flex gap-2 mb-5">
         <AlertCircle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-          API keys are encrypted and stored securely. You&apos;ll need a Google Cloud project with Business Profile API enabled.
+          The Place ID is managed by your Super Admin and shown here read-only. Contact them to change it.
         </p>
       </div>
 
       <div className="space-y-0">
-        <FormField label="Google API Key" description="Your Google Cloud Platform API key with Business Profile API access" required>
-          <SecretInput value={form.apiKey} onChange={(v) => set("apiKey", v)} placeholder={initialData.apiKey ? "AIza***…(configured)" : "AIzaSy…"} />
-        </FormField>
-        <FormField label="Place ID" description="Your Google Maps Place ID (find it at developers.google.com/maps/documentation/places)" required>
-          <input value={form.placeId} onChange={(e) => set("placeId", e.target.value)} placeholder="ChIJ…" className="w-full px-3 py-2.5 text-sm bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring font-mono placeholder:text-muted-foreground/40" />
+        <FormField label="Place ID" description="Managed by Super Admin">
+          <input value={String(initialData.placeId ?? "") || "Not configured"} readOnly disabled className="w-full px-3 py-2.5 text-sm bg-muted/50 border border-border rounded-lg font-mono text-muted-foreground cursor-not-allowed" />
         </FormField>
         <FormField label="Business Account ID" description="Your Google Business Profile account ID (auto-filled by Discover Account)">
           <input value={form.accountId} onChange={(e) => set("accountId", e.target.value)} placeholder="accounts/…" className="w-full px-3 py-2.5 text-sm bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring font-mono placeholder:text-muted-foreground/40" />

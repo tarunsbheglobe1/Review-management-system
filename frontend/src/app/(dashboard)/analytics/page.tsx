@@ -12,7 +12,7 @@ import {
 import {
   TrendingUp, TrendingDown, Star, MessageSquare, Sparkles,
   Activity, BarChart2, WifiOff, Settings, AlertTriangle,
-  Clock, CheckCircle2, ThumbsUp, ThumbsDown, Bot,
+  Clock, CheckCircle2, ThumbsUp, ThumbsDown, Bot, Globe2,
 } from "lucide-react";
 import { StatsCard } from "@/components/ui/StatsCard";
 import { analyticsApi, reviewsApi } from "@/lib/api";
@@ -23,6 +23,17 @@ type Period = typeof periods[number];
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
+interface ChannelSummary {
+  totalReviews: number;
+  averageRating: number;
+  positiveCount: number;
+  negativeCount: number;
+  neutralCount: number;
+  repliedCount: number;
+  unrepliedCount: number;
+  replyRate: number;
+}
+
 interface Summary {
   totalReviews: number;
   averageRating: number;
@@ -31,6 +42,7 @@ interface Summary {
   positiveCount: number;
   negativeCount: number;
   neutralCount: number;
+  channels?: { google: ChannelSummary; booking: ChannelSummary; expedia: ChannelSummary };
 }
 
 interface TrendPoint {
@@ -40,23 +52,33 @@ interface TrendPoint {
   positive: number;
   negative: number;
   neutral: number;
+  googleReviews: number;
+  bookingReviews: number;
+  expediaReviews: number;
 }
 
 interface RatingDist {
   rating: string;
   count: number;
+  google: number;
+  booking: number;
+  expedia: number;
 }
 
 interface Keyword {
   word: string;
   count: number;
   sentiment: "positive" | "negative" | "neutral";
+  channels: ("google" | "booking" | "expedia")[];
 }
 
 interface MonthlyComp {
   month: string;
   thisYear: number;
   lastYear: number;
+  thisYearGoogle: number;
+  thisYearBooking: number;
+  thisYearExpedia: number;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -71,10 +93,12 @@ const CustomTooltip = ({
   label,
 }: {
   active?: boolean;
-  payload?: Array<{ name: string; value: number; color: string }>;
+  payload?: Array<{ name: string; value: number; color: string; payload?: Partial<TrendPoint> }>;
   label?: string;
 }) => {
   if (active && payload && payload.length) {
+    const point = payload[0]?.payload;
+    const hasChannelSplit = point && (point.googleReviews != null || point.bookingReviews != null || point.expediaReviews != null);
     return (
       <div className="bg-popover border border-border rounded-lg p-3 shadow-lg text-xs">
         <p className="font-semibold text-foreground mb-2">{label}</p>
@@ -85,6 +109,15 @@ const CustomTooltip = ({
             <span className="font-medium">{entry.value}</span>
           </div>
         ))}
+        {hasChannelSplit && (
+          <div className="mt-1.5 pt-1.5 border-t border-border text-muted-foreground">
+            <span>Google: {point.googleReviews ?? 0}</span>
+            <span className="mx-1.5">·</span>
+            <span>Booking.com: {point.bookingReviews ?? 0}</span>
+            <span className="mx-1.5">·</span>
+            <span>Expedia: {point.expediaReviews ?? 0}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -299,6 +332,40 @@ export default function AnalyticsPage() {
         ))}
       </div>
 
+      {/* By Channel — every connected review source, broken out so the combined
+          numbers above never read as a black box */}
+      {!summaryLoading && summary?.channels && (summary.channels.google.totalReviews + summary.channels.booking.totalReviews + summary.channels.expedia.totalReviews > 0) && (
+        <div className="bg-card border border-border rounded-xl p-5">
+          <h3 className="text-sm font-semibold mb-3">By Channel</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {([
+              { key: "google" as const, label: "Google", icon: Star, color: "text-amber-500", bg: "bg-amber-50 dark:bg-amber-900/20" },
+              { key: "booking" as const, label: "Booking.com", icon: Globe2, color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-900/20" },
+              { key: "expedia" as const, label: "Expedia", icon: Globe2, color: "text-violet-500", bg: "bg-violet-50 dark:bg-violet-900/20" },
+            ]).map(({ key, label, icon: Icon, color, bg }) => {
+              const c = summary.channels![key];
+              return (
+                <div key={key} className="flex items-center gap-3 p-3 rounded-lg border border-border">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${bg}`}>
+                    <Icon className={`w-4 h-4 ${color}`} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-foreground">{label}</p>
+                    {c.totalReviews > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {c.totalReviews} review{c.totalReviews === 1 ? "" : "s"} · {c.averageRating.toFixed(1)}★ avg · {Math.round(c.replyRate)}% replied
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No reviews yet</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Urgency banner */}
       {!summaryLoading && pendingReplies > 5 && (
         <div className="flex items-center gap-3 p-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10">
@@ -332,7 +399,7 @@ export default function AnalyticsPage() {
           </div>
           <h3 className="text-lg font-semibold text-foreground mb-2">No data yet</h3>
           <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-6">
-            Analytics will populate once you configure your Google Business Profile and sync reviews.
+            Analytics will populate once you connect a review channel — Google Business Profile, Booking.com, or Expedia — and sync reviews.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
@@ -347,6 +414,18 @@ export default function AnalyticsPage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
             >
               Connect Google
+            </Link>
+            <Link
+              href="/ota/booking/settings"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
+            >
+              Connect Booking.com
+            </Link>
+            <Link
+              href="/ota/expedia"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
+            >
+              Connect Expedia
             </Link>
           </div>
         </motion.div>
@@ -433,6 +512,10 @@ export default function AnalyticsPage() {
                         border: "1px solid hsl(var(--border))",
                         borderRadius: "8px",
                         fontSize: "12px",
+                      }}
+                      formatter={(value: number, _name: string, item: { payload?: RatingDist }) => {
+                        const p = item?.payload;
+                        return [p ? `${value} (Google: ${p.google} · Booking.com: ${p.booking} · Expedia: ${p.expedia})` : value, "Reviews"];
                       }}
                     />
                     <Bar dataKey="count" radius={[0, 4, 4, 0]}>
@@ -556,6 +639,11 @@ export default function AnalyticsPage() {
                         borderRadius: "8px",
                         fontSize: "12px",
                       }}
+                      formatter={(value: number, name: string, item: { payload?: MonthlyComp }) => {
+                        const p = item?.payload;
+                        if (name === "This Year" && p) return [`${value} (Google: ${p.thisYearGoogle} · Booking.com: ${p.thisYearBooking} · Expedia: ${p.thisYearExpedia})`, name];
+                        return [value, name];
+                      }}
                     />
                     <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: "11px" }} />
                     <Bar dataKey="thisYear" fill="#6366f1" name="This Year" radius={[3, 3, 0, 0]} />
@@ -604,7 +692,7 @@ export default function AnalyticsPage() {
                         : "#94a3b8";
                     return (
                       <div key={kw.word} className="flex items-center gap-3">
-                        <span className="text-xs text-muted-foreground w-20 truncate capitalize">
+                        <span className="text-xs text-muted-foreground w-20 truncate capitalize" title={`Mentioned on: ${kw.channels.join(", ")}`}>
                           {kw.word}
                         </span>
                         <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
@@ -619,6 +707,11 @@ export default function AnalyticsPage() {
                         <span className="text-xs font-medium text-foreground w-6 text-right">
                           {kw.count}
                         </span>
+                        <div className="flex items-center gap-0.5 w-8 flex-shrink-0" title={`Mentioned on: ${kw.channels.join(", ")}`}>
+                          {kw.channels.includes("google") && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                          {kw.channels.includes("booking") && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                          {kw.channels.includes("expedia") && <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />}
+                        </div>
                       </div>
                     );
                   })}

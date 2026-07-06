@@ -23,7 +23,10 @@ export const useAuthStore = create<AuthStore>()(
       login: (token: string, user: User) => {
         // secure:true only works on HTTPS — use false for HTTP deployments
         const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
-        Cookies.set("auth_token", token, { expires: 7, secure: isHttps, sameSite: "lax" });
+        // No `expires` — a session cookie, cleared when the browser closes.
+        // The token itself is valid for JWT_EXPIRES_IN (see backend/.env), so
+        // it survives page refreshes within the same browser session.
+        Cookies.set("auth_token", token, { secure: isHttps, sameSite: "lax" });
         set({ token, user, isAuthenticated: true, isLoading: false });
       },
 

@@ -8,9 +8,22 @@ import { startSyncJob } from "./jobs/syncJob";
 import { runDbInit } from "./scripts/db-init";
 import { seedSuperAdmin } from "./scripts/seedSuperAdmin";
 import { initReviewsGateway } from "./gateways/reviews.gateway";
-import { startReviewSyncWorker } from "./workers/reviewSync.worker";
 import { startBookingSyncWorker } from "./modules/bookingcom/scheduler/bookingSyncWorker";
 import { startBookingSyncScheduler } from "./modules/bookingcom/scheduler/bookingSyncScheduler";
+import { startExpediaSyncWorker } from "./modules/expedia/scheduler/expediaSyncWorker";
+import { startExpediaSyncScheduler } from "./modules/expedia/scheduler/expediaSyncScheduler";
+import { startAgodaSyncWorker } from "./modules/agoda/scheduler/agodaSyncWorker";
+import { startAgodaSyncScheduler } from "./modules/agoda/scheduler/agodaSyncScheduler";
+import { startAirbnbSyncWorker } from "./modules/airbnb/scheduler/airbnbSyncWorker";
+import { startAirbnbSyncScheduler } from "./modules/airbnb/scheduler/airbnbSyncScheduler";
+import { startTripComSyncWorker } from "./modules/tripcom/scheduler/tripcomSyncWorker";
+import { startTripComSyncScheduler } from "./modules/tripcom/scheduler/tripcomSyncScheduler";
+import { startHostelworldSyncWorker } from "./modules/hostelworld/scheduler/hostelworldSyncWorker";
+import { startHostelworldSyncScheduler } from "./modules/hostelworld/scheduler/hostelworldSyncScheduler";
+import { startHotelbedsSyncWorker } from "./modules/hotelbeds/scheduler/hotelbedsSyncWorker";
+import { startHotelbedsSyncScheduler } from "./modules/hotelbeds/scheduler/hotelbedsSyncScheduler";
+import { startTravelokaSyncWorker } from "./modules/traveloka/scheduler/travelokaSyncWorker";
+import { startTravelokaSyncScheduler } from "./modules/traveloka/scheduler/travelokaSyncScheduler";
 import { isRedisAvailable } from "./lib/redis";
 
 const PORT = process.env.PORT || 4000;
@@ -42,8 +55,14 @@ runDbInit()
     // Start BullMQ workers (gracefully skip if Redis is unavailable)
     try {
       if (await isRedisAvailable()) {
-        startReviewSyncWorker();
         startBookingSyncWorker();
+        startExpediaSyncWorker();
+        startAgodaSyncWorker();
+        startAirbnbSyncWorker();
+        startTripComSyncWorker();
+        startHostelworldSyncWorker();
+        startHotelbedsSyncWorker();
+        startTravelokaSyncWorker();
         logger.info("🗂️  BullMQ workers started");
       } else {
         logger.warn("⚠️  BullMQ workers skipped — Redis is unavailable");
@@ -70,6 +89,23 @@ runDbInit()
         startBookingSyncScheduler();
       } catch (err) {
         logger.warn("⚠️  Booking.com sync scheduler failed to start:", String(err));
+      }
+
+      try {
+        startExpediaSyncScheduler();
+      } catch (err) {
+        logger.warn("⚠️  Expedia sync scheduler failed to start:", String(err));
+      }
+
+      try {
+        startAgodaSyncScheduler();
+        startAirbnbSyncScheduler();
+        startTripComSyncScheduler();
+        startHostelworldSyncScheduler();
+        startHotelbedsSyncScheduler();
+        startTravelokaSyncScheduler();
+      } catch (err) {
+        logger.warn("⚠️  New OTA sync schedulers failed to start:", String(err));
       }
     });
 

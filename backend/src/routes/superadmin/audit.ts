@@ -51,10 +51,11 @@ router.get("/", asyncHandler(async (req: AuthRequest, res: Response) => {
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
    .slice(0, limit);
 
+  const total = saTotal + tenantTotal;
+
   return res.json({
     success: true,
-    data: combined,
-    meta: { saTotal, tenantTotal, total: saTotal + tenantTotal, page, limit },
+    data: { logs: combined, total, page, limit, pages: Math.ceil(total / limit) },
   });
 }));
 

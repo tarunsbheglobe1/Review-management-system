@@ -43,7 +43,7 @@ describe("bookingSyncScheduler", () => {
     // Only rows matching apiEnabled && autoSyncEnabled && reviewSyncEnabled are fetched —
     // that filter lives in the Prisma `where`, verify it was requested correctly.
     const queryArgs = mockPrisma.bookingComHotelConfig.findMany.mock.calls[0][0];
-    expect(queryArgs.where).toEqual({ apiEnabled: true, autoSyncEnabled: true, reviewSyncEnabled: true });
+    expect(queryArgs.where).toEqual({ apiEnabled: true, autoSyncEnabled: true, reviewSyncEnabled: true, deletedAt: null });
 
     expect(mockQueueAdd).toHaveBeenCalledTimes(2);
     expect(mockQueueAdd).toHaveBeenCalledWith(
@@ -60,6 +60,23 @@ describe("bookingSyncScheduler", () => {
     await state.scheduledCallback!();
 
     expect(mockQueueAdd).not.toHaveBeenCalled();
+  });
+
+  it("skips a hotel whose syncIntervalMinutes hasn't elapsed yet", async () => {
+    mockPrisma.bookingComHotelConfig.findMany.mockResolvedValue([
+      { businessId: "biz_1", hotelId: "hotel_1", lastSyncAt: new Date(), syncIntervalMinutes: 60 },
+      { businessId: "biz_2", hotelId: "hotel_2", lastSyncAt: new Date(Date.now() - 61 * 60_000), syncIntervalMinutes: 60 },
+    ]);
+
+    startBookingSyncScheduler();
+    await state.scheduledCallback!();
+
+    expect(mockQueueAdd).toHaveBeenCalledTimes(1);
+    expect(mockQueueAdd).toHaveBeenCalledWith(
+      "sync-hotel",
+      expect.objectContaining({ businessId: "biz_2", hotelId: "hotel_2" }),
+      expect.anything(),
+    );
   });
 
   it("continues enqueueing remaining hotels if one enqueue fails", async () => {

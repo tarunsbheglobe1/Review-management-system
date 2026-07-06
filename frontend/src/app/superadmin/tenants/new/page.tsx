@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2, Sliders, Key, CheckCircle2,
-  ChevronLeft, ChevronRight, Loader2, Search,
+  ChevronLeft, ChevronRight, Loader2,
 } from "lucide-react";
 import { superAdminApi } from "@/lib/api";
 import { toast } from "sonner";
+import { PlaceSearch } from "@/components/superadmin/PlaceSearch";
 
 // ── Step definitions ──────────────────────────────────────────────────────────
 const STEPS = [
@@ -40,20 +41,20 @@ function StepBar({ current }: { current: number }) {
             <div className={`flex flex-col items-center gap-1 ${i !== 0 ? "flex-1" : ""}`}>
               <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all ${
                 done   ? "bg-violet-600 border-violet-600" :
-                active ? "bg-slate-800 border-violet-500" :
-                         "bg-slate-800 border-slate-600"
+                active ? "bg-white dark:bg-slate-800 border-violet-500" :
+                         "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600"
               }`}>
                 {done
                   ? <CheckCircle2 className="w-4 h-4 text-white" />
-                  : <Icon className={`w-4 h-4 ${active ? "text-violet-400" : "text-slate-500"}`} />
+                  : <Icon className={`w-4 h-4 ${active ? "text-violet-400" : "text-slate-400 dark:text-slate-500"}`} />
                 }
               </div>
-              <span className={`text-[10px] font-medium ${active ? "text-violet-400" : done ? "text-slate-300" : "text-slate-500"}`}>
+              <span className={`text-[10px] font-medium ${active ? "text-violet-400" : done ? "text-slate-600 dark:text-slate-300" : "text-slate-400 dark:text-slate-500"}`}>
                 {s.label}
               </span>
             </div>
             {i < STEPS.length - 1 && (
-              <div className={`flex-1 h-[2px] mb-4 mx-1 transition-colors ${done ? "bg-violet-600" : "bg-slate-700"}`} />
+              <div className={`flex-1 h-[2px] mb-4 mx-1 transition-colors ${done ? "bg-violet-600" : "bg-slate-100 dark:bg-slate-700"}`} />
             )}
           </div>
         );
@@ -65,104 +66,14 @@ function StepBar({ current }: { current: number }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
+      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">{label}</label>
       {children}
     </div>
   );
 }
 
-const inputCls  = "w-full px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500/50 transition";
+const inputCls  = "w-full px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl text-slate-900 dark:text-white text-sm placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500/50 transition";
 const selectCls = inputCls;
-
-// ── Google Places search component ────────────────────────────────────────────
-interface Prediction { placeId: string; mainText: string; secondaryText: string; }
-
-function PlaceSearch({ onSelect }: { onSelect: (d: any) => void }) {
-  const [q, setQ]             = useState("");
-  const [results, setResults] = useState<Prediction[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [filling, setFilling] = useState(false);
-  const [open, setOpen]       = useState(false);
-  const ref   = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const search = useCallback((val: string) => {
-    clearTimeout(timer.current);
-    if (!val.trim()) { setResults([]); setOpen(false); return; }
-    timer.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await superAdminApi.searchPlace(val);
-        setResults(res.data.data || []);
-        setOpen(true);
-      } catch {
-        toast.error("Place search failed — set Google Places API Key in SuperAdmin Settings → Google");
-        setResults([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 400);
-  }, []);
-
-  const pick = async (p: Prediction) => {
-    setQ(p.mainText);
-    setOpen(false);
-    setFilling(true);
-    try {
-      const res = await superAdminApi.getPlaceDetails(p.placeId);
-      onSelect(res.data.data);
-      toast.success("Company details auto-filled from Google");
-    } catch {
-      toast.error("Could not fetch place details");
-    } finally {
-      setFilling(false);
-    }
-  };
-
-  return (
-    <div ref={ref} className="relative col-span-2 mb-1">
-      <label className="block text-xs font-medium text-slate-400 mb-1.5">
-        Search Property on Google <span className="text-violet-400 font-normal">(auto-fills details below)</span>
-      </label>
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
-        <input
-          value={q}
-          onChange={e => { setQ(e.target.value); search(e.target.value); }}
-          onFocus={() => results.length > 0 && setOpen(true)}
-          className="w-full pl-10 pr-10 py-2.5 bg-slate-700 border border-violet-500/50 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition"
-          placeholder="Type hotel or restaurant name to search Google…"
-        />
-        {(loading || filling) && (
-          <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-violet-400" />
-        )}
-      </div>
-      {open && results.length > 0 && (
-        <div className="absolute z-50 top-full mt-1 w-full bg-slate-800 border border-slate-600 rounded-xl shadow-2xl overflow-hidden">
-          {results.map(p => (
-            <button
-              key={p.placeId}
-              type="button"
-              onClick={() => pick(p)}
-              className="w-full text-left px-4 py-3 hover:bg-slate-700 transition-colors border-b border-slate-700 last:border-0"
-            >
-              <p className="text-sm font-medium text-white">{p.mainText}</p>
-              <p className="text-xs text-slate-400 mt-0.5">{p.secondaryText}</p>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function NewTenantPage() {
@@ -176,6 +87,7 @@ export default function NewTenantPage() {
     name: "", ownerName: "", email: "", phone: "", website: "",
     address: "", city: "", state: "", country: "IN",
     gstNumber: "", timezone: "Asia/Kolkata", currency: "INR", language: "en",
+    placeId: "", bookingHotelId: "",
   });
 
   // Step 2 — Modules
@@ -190,10 +102,18 @@ export default function NewTenantPage() {
   // Step 4 — API Config
   const [apis, setApis] = useState({ openai_key: "" });
 
+  // Owner password (optional — auto-generated if left blank)
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+
   const toggleModule = (idx: number) =>
     setModules(m => m.map((mod, i) => i === idx ? { ...mod, enabled: !mod.enabled } : mod));
 
   const handleCreate = async () => {
+    if (password && password.length < 8) {
+      setPasswordError("Password must be at least 8 characters");
+      return;
+    }
     setLoading(true);
     try {
       const enabledModules = modules.filter(m => m.enabled).map(m => m.module);
@@ -204,6 +124,7 @@ export default function NewTenantPage() {
         companyName: company.name,
         ownerName:   company.ownerName,
         email:       company.email,
+        ...(password ? { password } : {}),
         phone:       company.phone,
         website:     company.website,
         address:     company.address,
@@ -211,6 +132,8 @@ export default function NewTenantPage() {
         state:       company.state,
         country:     company.country,
         gstNumber:   company.gstNumber,
+        placeId:     company.placeId,
+        bookingHotelId: company.bookingHotelId,
         timezone:    company.timezone,
         currency:    company.currency,
         language:    company.language,
@@ -238,29 +161,54 @@ export default function NewTenantPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Create New Tenant</h1>
-        <p className="text-sm text-slate-400 mt-1">Set up a new tenant account on the platform</p>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Create New Tenant</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Set up a new tenant account on the platform</p>
       </div>
 
       <StepBar current={step} />
 
-      <div className="bg-slate-800 border border-slate-700 rounded-2xl p-8">
+      <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-8">
 
         {/* Step 1 — Company Info */}
         {step === 1 && (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-white mb-4">Company Information</h2>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Company Information</h2>
             <div className="grid grid-cols-2 gap-4">
-              <PlaceSearch onSelect={d => setCompany(c => ({
-                ...c,
-                name:    d.name    || c.name,
-                phone:   d.phone   || c.phone,
-                website: d.website || c.website,
-                address: d.address || c.address,
-                city:    d.city    || c.city,
-                state:   d.state   || c.state,
-                country: d.country || c.country,
-              }))} />
+              <div className="col-span-2 mb-1">
+                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                  Search Property on Google <span className="text-violet-400 font-normal">(auto-fills details below)</span>
+                </label>
+                <PlaceSearch onSelect={d => {
+                  setCompany(c => ({
+                    ...c,
+                    name:    d.name    || c.name,
+                    phone:   d.phone   || c.phone,
+                    website: d.website || c.website,
+                    address: d.address || c.address,
+                    city:    d.city    || c.city,
+                    state:   d.state   || c.state,
+                    country: d.country || c.country,
+                    placeId: d.placeId || c.placeId,
+                  }));
+                  toast.success("Company details auto-filled from Google");
+                }} />
+              </div>
+
+              {company.placeId && (
+                <div className="col-span-2 -mt-2 flex items-center gap-2 text-xs text-violet-600 dark:text-violet-400">
+                  <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                  Google Place ID captured — this tenant's reviews will sync from this exact listing.
+                </div>
+              )}
+
+              <div className="col-span-2">
+                <Field label="Booking.com Hotel ID (optional)">
+                  <input className={inputCls} placeholder="e.g. 1234567890" value={company.bookingHotelId} onChange={e => setCompany(c => ({ ...c, bookingHotelId: e.target.value }))} />
+                </Field>
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+                  Uses the platform's default machine account (Global Settings → Booking.com). Leave blank to add this later from the tenant's own Booking.com configuration screen.
+                </p>
+              </div>
 
               <Field label="Business Name *">
                 <input className={inputCls} placeholder="Grand Palace Hotel" value={company.name} onChange={e => setCompany(c => ({ ...c, name: e.target.value }))} />
@@ -330,14 +278,14 @@ export default function NewTenantPage() {
         {/* Step 2 — Modules */}
         {step === 2 && (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-white mb-4">Enable Modules</h2>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Enable Modules</h2>
             <div className="grid grid-cols-2 gap-3">
               {modules.map((m, i) => (
                 <label key={m.module} className={`flex items-center justify-between p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                  m.enabled ? "border-violet-500/60 bg-violet-900/10" : "border-slate-600 bg-slate-700/30"
+                  m.enabled ? "border-violet-500/60 bg-violet-900/10" : "border-slate-300 dark:border-slate-600 bg-slate-100/30 dark:bg-slate-700/30"
                 }`}>
-                  <span className="text-sm font-medium text-slate-200">{m.label}</span>
-                  <div onClick={() => toggleModule(i)} className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer ${m.enabled ? "bg-violet-600" : "bg-slate-600"}`}>
+                  <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{m.label}</span>
+                  <div onClick={() => toggleModule(i)} className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer ${m.enabled ? "bg-violet-600" : "bg-slate-300 dark:bg-slate-600"}`}>
                     <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${m.enabled ? "translate-x-5" : "translate-x-0.5"}`} />
                   </div>
                 </label>
@@ -349,7 +297,7 @@ export default function NewTenantPage() {
         {/* Step 3 — Limits */}
         {step === 3 && (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-white mb-4">Resource Limits</h2>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Resource Limits</h2>
             <div className="grid grid-cols-2 gap-4">
               {(Object.entries(limits) as [keyof typeof limits, number][]).map(([key, val]) => (
                 <Field key={key} label={key.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase())}>
@@ -363,12 +311,30 @@ export default function NewTenantPage() {
 
         {/* Step 4 — API Config */}
         {step === 4 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-white mb-4">API Configuration <span className="text-sm text-slate-500 font-normal">(optional)</span></h2>
-            <p className="text-sm text-slate-400">Provide the tenant's OpenAI API key to enable AI-powered review replies. Google OAuth credentials are configured platform-wide by the Super Admin.</p>
-            <Field label="OpenAI API Key">
-              <input type="password" className={inputCls} placeholder="sk-…" value={apis.openai_key} onChange={e => setApis(a => ({ ...a, openai_key: e.target.value }))} />
-            </Field>
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Owner Login</h2>
+              <Field label="Owner Password">
+                <input
+                  type="password"
+                  className={inputCls}
+                  placeholder="Leave blank to auto-generate a secure password"
+                  value={password}
+                  onChange={e => { setPassword(e.target.value); setPasswordError(""); }}
+                />
+                {passwordError
+                  ? <p className="text-xs text-red-400 mt-1.5">{passwordError}</p>
+                  : <p className="text-xs text-slate-400 dark:text-slate-500 mt-1.5">Optional — minimum 8 characters. If left blank, a random password is generated and shown once after creation.</p>
+                }
+              </Field>
+            </div>
+            <div className="space-y-4">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">API Configuration <span className="text-sm text-slate-400 dark:text-slate-500 font-normal">(optional)</span></h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Provide the tenant's OpenAI API key to enable AI-powered review replies. Google OAuth credentials are configured platform-wide by the Super Admin.</p>
+              <Field label="OpenAI API Key">
+                <input type="password" className={inputCls} placeholder="sk-…" value={apis.openai_key} onChange={e => setApis(a => ({ ...a, openai_key: e.target.value }))} />
+              </Field>
+            </div>
           </div>
         )}
 
@@ -378,29 +344,31 @@ export default function NewTenantPage() {
             <div className="w-16 h-16 mx-auto rounded-full bg-green-900/30 flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8 text-green-400" />
             </div>
-            <h2 className="text-xl font-bold text-white">Tenant Created!</h2>
-            <p className="text-slate-400 text-sm max-w-sm mx-auto">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Tenant Created!</h2>
+            <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto">
               The tenant account has been successfully created. Share the credentials below with the owner.
             </p>
             {created && (
-              <div className="bg-slate-900 border border-slate-700 rounded-xl p-5 text-left space-y-3 max-w-sm mx-auto">
+              <div className="bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl p-5 text-left space-y-3 max-w-sm mx-auto">
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">Business</p>
-                  <p className="text-white font-medium">{created.business?.name}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500 mb-0.5">Business</p>
+                  <p className="text-slate-900 dark:text-white font-medium">{created.business?.name}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">Owner Email</p>
-                  <p className="text-white font-mono">{created.owner?.email}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500 mb-0.5">Owner Email</p>
+                  <p className="text-slate-900 dark:text-white font-mono">{created.owner?.email}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">Temporary Password</p>
-                  <p className="text-amber-400 font-mono text-sm bg-amber-900/20 px-3 py-1.5 rounded-lg border border-amber-700/40">{created.generatedPassword}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500 mb-0.5">{password ? "Password" : "Temporary Password"}</p>
+                  <p className="text-amber-700 bg-amber-100 border-amber-300 dark:text-amber-400 dark:bg-amber-900/20 dark:border-amber-700/40 font-mono text-sm px-3 py-1.5 rounded-lg border">
+                    {created.generatedPassword}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500">⚠️ Share this password securely — it will not be shown again.</p>
+                <p className="text-xs text-slate-400 dark:text-slate-500">⚠️ Share this password securely — it will not be shown again.</p>
               </div>
             )}
             <div className="flex gap-3 justify-center pt-2">
-              <button onClick={() => router.push("/superadmin/tenants")} className="px-5 py-2 text-sm font-semibold bg-slate-700 hover:bg-slate-600 text-white rounded-xl transition">
+              <button onClick={() => router.push("/superadmin/tenants")} className="px-5 py-2 text-sm font-semibold bg-slate-100 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-900 dark:text-white rounded-xl transition">
                 Back to Tenants
               </button>
               {created?.business?.id && (
@@ -417,7 +385,7 @@ export default function NewTenantPage() {
       {step < 5 && (
         <div className="flex justify-between">
           <button disabled={step === 1} onClick={() => setStep(s => s - 1)}
-            className="flex items-center gap-2 px-5 py-2 text-sm text-slate-400 hover:text-white bg-slate-800 border border-slate-700 rounded-xl transition disabled:opacity-30">
+            className="flex items-center gap-2 px-5 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl transition disabled:opacity-30">
             <ChevronLeft className="w-4 h-4" /> Back
           </button>
           {step < 4 ? (

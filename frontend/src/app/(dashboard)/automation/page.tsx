@@ -13,9 +13,11 @@ import { StarRating } from "@/components/ui/StarRating";
 import { SentimentBadge } from "@/components/ui/SentimentBadge";
 import { formatRelativeTime } from "@/lib/utils";
 import { toast } from "sonner";
-import { reviewsApi, aiApi, settingsApi } from "@/lib/api";
+import { reviewsApi, bookingComApi, expediaApi, aiApi, automationApi, settingsApi } from "@/lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+type Channel = "google" | "booking" | "expedia";
 
 interface AiReply {
   id: string;
@@ -28,14 +30,25 @@ interface AiReply {
 
 interface Review {
   id: string;
+  channel: Channel;
   reviewerName: string;
   rating: number;
   text: string;
   sentiment: string;
   publishedAt: string;
-  googleReviewId?: string;
-  reply?: { text: string };
   aiReplies: AiReply[];
+}
+
+const CHANNEL_LABEL: Record<Channel, string> = { google: "Google", booking: "Booking.com", expedia: "Expedia" };
+
+// Each channel posts replies through its own existing endpoint (with its own
+// validation — e.g. Booking.com rejects score-only reviews, Expedia checks
+// isEligibleForResponse) rather than a new unified one, so those rules stay
+// enforced in exactly one place.
+function postReplyFor(channel: Channel, reviewId: string, text: string) {
+  if (channel === "booking") return bookingComApi.reply(reviewId, text);
+  if (channel === "expedia") return expediaApi.reply(reviewId, text);
+  return reviewsApi.reply(reviewId, text);
 }
 
 // ─── Rule config card ─────────────────────────────────────────────────────────
@@ -253,6 +266,7 @@ function QueueCard({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="font-semibold text-sm text-foreground">{review.reviewerName}</p>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{CHANNEL_LABEL[review.channel]}</span>
               <StarRating rating={review.rating} size="sm" />
               <SentimentBadge sentiment={review.sentiment?.toLowerCase() as any} />
               <span className="text-xs text-muted-foreground ml-auto">{formatRelativeTime(review.publishedAt)}</span>
@@ -338,7 +352,7 @@ function EditModal({
 }: {
   review: Review | null;
   onClose: () => void;
-  onSave: (id: string, text: string) => void;
+  onSave: (review: Review, text: string) => void;
   saving: boolean;
   initialText?: string;
 }) {
@@ -383,7 +397,7 @@ function EditModal({
               Cancel
             </button>
             <button
-              onClick={() => onSave(review.id, text)}
+              onClick={() => onSave(review, text)}
               disabled={saving || !text.trim()}
               className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-semibold transition hover:opacity-90 disabled:opacity-60"
             >
@@ -411,31 +425,44 @@ export default function AutomationPage() {
   const [localDrafts, setLocalDrafts]     = useState<Map<string, string>>(new Map());
 
   const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ["reviews-pending-ai"],
+    queryKey: ["automation-pending-ai-replies"],
     queryFn: () =>
-      reviewsApi.getAll({ page: 1, limit: 100, hasReply: "false" }).then(r => r.data.data.reviews as Review[]),
+      automationApi.getPendingAiReplies().then(r => r.data.data.map((item: any) => ({
+        id: item.id,
+        channel: item.channel,
+        reviewerName: item.reviewerName,
+        rating: item.rating,
+        text: item.text,
+        sentiment: item.sentiment,
+        publishedAt: item.publishedAt,
+        aiReplies: [item.aiReply],
+      })) as Review[]),
     staleTime: 30_000,
   });
 
-  const allReviews: Review[] = (data ?? []).filter(r => r.aiReplies && r.aiReplies.length > 0);
+  const allReviews: Review[] = data ?? [];
   const queue = allReviews.filter(r => !rejectedIds.has(r.id) && (ratingFilter === "all" || r.rating === ratingFilter));
 
-  const approvedToday = 0; // would need server-side tracking
+  const invalidateQueue = () => {
+    qc.invalidateQueries({ queryKey: ["automation-pending-ai-replies"] });
+    qc.invalidateQueries({ queryKey: ["reviews"] });
+    qc.invalidateQueries({ queryKey: ["booking-reviews"] });
+    qc.invalidateQueries({ queryKey: ["expedia-reviews"] });
+  };
 
   const handleApprove = useCallback(async (review: Review, overrideDraft?: string) => {
     const aiText = overrideDraft ?? review.aiReplies[0]?.generatedReply;
     if (!aiText) return;
     setApprovingId(review.id);
     try {
-      await reviewsApi.reply(review.id, aiText);
+      await postReplyFor(review.channel, review.id, aiText);
       if (review.aiReplies[0]?.id) {
         await aiApi.markUsed(review.aiReplies[0].id).catch(() => {});
       }
       toast.success(`Reply posted for ${review.reviewerName}`);
       setRejectedIds(s => new Set([...s, review.id]));
       setLocalDrafts(m => { const n = new Map(m); n.delete(review.id); return n; });
-      qc.invalidateQueries({ queryKey: ["reviews"] });
-      qc.invalidateQueries({ queryKey: ["reviews-pending-ai"] });
+      invalidateQueue();
     } catch {
       toast.error("Failed to post reply");
     } finally {
@@ -452,6 +479,7 @@ export default function AutomationPage() {
         reviewerName: review.reviewerName,
         tone:         "professional",
         reviewId:     review.id,
+        channel:      review.channel,
       });
       const newReply = res.data.data.reply as string;
       setLocalDrafts(m => new Map(m).set(review.id, newReply));
@@ -470,15 +498,14 @@ export default function AutomationPage() {
     toast.info("Reply rejected — review moved back to manual queue");
   }, []);
 
-  const handleEditSave = useCallback(async (reviewId: string, text: string) => {
+  const handleEditSave = useCallback(async (review: Review, text: string) => {
     setEditSaving(true);
     try {
-      await reviewsApi.reply(reviewId, text);
+      await postReplyFor(review.channel, review.id, text);
       toast.success("Reply posted!");
-      setRejectedIds(s => new Set([...s, reviewId]));
+      setRejectedIds(s => new Set([...s, review.id]));
       setEditingReview(null);
-      qc.invalidateQueries({ queryKey: ["reviews"] });
-      qc.invalidateQueries({ queryKey: ["reviews-pending-ai"] });
+      invalidateQueue();
     } catch {
       toast.error("Failed to post reply");
     } finally {

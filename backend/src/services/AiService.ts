@@ -1,5 +1,7 @@
 import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
+import { PropertyService } from "./PropertyService";
+import { Channel } from "./UnifiedReviewAnalytics";
 
 interface AiConfig {
   provider: "openai" | "nvidia_nim";
@@ -44,8 +46,8 @@ const TEMPLATES: Record<string, (d: { reviewerName: string; rating: number; busi
 };
 
 export class AiService {
-  static async getConfig(): Promise<AiConfig> {
-    const row = await prisma.settings.findFirst({ where: { businessId: null, section: "openai" } });
+  static async getConfig(businessId: string): Promise<AiConfig> {
+    const row = await prisma.settings.findFirst({ where: { businessId, section: "openai" } });
     const s: Record<string, string> = row ? (JSON.parse(row.data) as Record<string, string>) : {};
 
     const provider = (s.provider as "openai" | "nvidia_nim") || "openai";
@@ -69,7 +71,7 @@ export class AiService {
     };
   }
 
-  static async generateReply(params: {
+  static async generateReply(businessId: string, params: {
     reviewText: string;
     rating: number;
     reviewerName: string;
@@ -78,7 +80,7 @@ export class AiService {
     businessContext?: string;
     instructions?: string;
   }): Promise<{ reply: string; model: string; tokensUsed?: number; source: string }> {
-    const config = await this.getConfig();
+    const config = await this.getConfig(businessId);
     const { reviewText, rating, reviewerName, tone, businessName, businessContext, instructions } = params;
 
     if (config.apiKey && config.apiKey !== "your_openai_api_key" && !config.apiKey.includes("placeholder")) {
@@ -96,22 +98,18 @@ export class AiService {
           ? `\n\nBusiness Profile:\n${businessContext}`
           : `\n\nBusiness: ${businessName}`;
 
-        // Read manager/instructions from active property, fall back to business section
+        // Read manager/instructions from the active property, fall back to the operator profile
         let profileData: Record<string, string> = {};
         try {
-          const activeRow = await prisma.settings.findFirst({ where: { businessId: null, section: "active_property" } });
-          if (activeRow) {
-            const { id } = JSON.parse(activeRow.data) as { id: string };
-            const propsRow = await prisma.settings.findFirst({ where: { businessId: null, section: "properties" } });
-            if (propsRow) {
-              const props = JSON.parse(propsRow.data) as Record<string, string>[];
-              const active = props.find((p) => p.id === id);
-              if (active) profileData = active;
-            }
+          const activeId = await PropertyService.getActiveId(businessId);
+          if (activeId) {
+            const props = await PropertyService.getAll(businessId);
+            const active = props.find((p) => p.id === activeId);
+            if (active) profileData = active as unknown as Record<string, string>;
           }
         } catch { /* ignore */ }
         if (!profileData.managerName) {
-          const bizRow = await prisma.settings.findFirst({ where: { businessId: null, section: "business" } });
+          const bizRow = await prisma.settings.findFirst({ where: { businessId, section: "business" } });
           profileData = bizRow ? (JSON.parse(bizRow.data) as Record<string, string>) : {};
         }
         const customInstructions = profileData.aiInstructions ? `\n\nOperator instructions: ${profileData.aiInstructions}` : "";
@@ -149,24 +147,20 @@ export class AiService {
   }
 
   /** Build a rich business context string from the operator profile settings */
-  static async buildBusinessContext(): Promise<{ businessName: string; context: string }> {
-    // Try active property first, then fall back to legacy "business" section
+  static async buildBusinessContext(businessId: string): Promise<{ businessName: string; context: string }> {
+    // Try active property first, then fall back to the operator profile
     let biz: Record<string, string> = {};
     try {
-      const activeRow = await prisma.settings.findFirst({ where: { businessId: null, section: "active_property" } });
-      if (activeRow) {
-        const { id } = JSON.parse(activeRow.data) as { id: string };
-        const propsRow = await prisma.settings.findFirst({ where: { businessId: null, section: "properties" } });
-        if (propsRow) {
-          const props = JSON.parse(propsRow.data) as Record<string, string>[];
-          const active = props.find((p) => p.id === id);
-          if (active) biz = active;
-        }
+      const activeId = await PropertyService.getActiveId(businessId);
+      if (activeId) {
+        const props = await PropertyService.getAll(businessId);
+        const active = props.find((p) => p.id === activeId);
+        if (active) biz = active as unknown as Record<string, string>;
       }
     } catch { /* ignore, fall through */ }
 
     if (!biz.name) {
-      const bizRow = await prisma.settings.findFirst({ where: { businessId: null, section: "business" } });
+      const bizRow = await prisma.settings.findFirst({ where: { businessId, section: "business" } });
       biz = bizRow ? (JSON.parse(bizRow.data) as Record<string, string>) : {};
     }
 
@@ -213,26 +207,45 @@ export class AiService {
     return { businessName, context: parts.join("\n") };
   }
 
-  /** Fire-and-forget auto-generation for newly synced reviews */
-  static async autoGenerateForReview(reviewId: string, reviewText: string, rating: number, reviewerName: string): Promise<void> {
+  /**
+   * Fire-and-forget auto-generation for newly synced reviews — channel-agnostic
+   * (Google, Booking.com, Expedia all call this the same way). `reviewId` is
+   * whichever channel's own review row id; AiReplyHistory.reviewId is a plain
+   * polymorphic column (no DB relation) precisely so this works across tables.
+   */
+  static async autoGenerateForReview(
+    businessId: string,
+    reviewId: string,
+    reviewText: string,
+    rating: number,
+    reviewerName: string,
+    options: { channel?: Channel; alreadyReplied?: boolean } = {},
+  ): Promise<void> {
+    const channel = options.channel ?? "google";
     try {
-      const config = await this.getConfig();
+      const config = await this.getConfig(businessId);
       if (!config.autoReply) return;
 
-      // Skip if already has a posted reply
-      const existingReply = await prisma.reviewReply.findUnique({ where: { reviewId } });
-      if (existingReply) return;
+      if (options.alreadyReplied) return;
+
+      // Only Google reviews have a separate ReviewReply table — Booking.com/
+      // Expedia track "replied" directly on their own review row, and callers
+      // for those channels pass `alreadyReplied` explicitly instead.
+      if (channel === "google") {
+        const existingReply = await prisma.reviewReply.findUnique({ where: { reviewId } });
+        if (existingReply) return;
+      }
 
       // Skip if AI suggestion was already generated in the last hour
       const recent = await prisma.aiReplyHistory.findFirst({
-        where:   { reviewId },
+        where:   { reviewId, businessId, channel },
         orderBy: { createdAt: "desc" },
       });
       if (recent && recent.createdAt > new Date(Date.now() - 60 * 60 * 1000)) return;
 
-      const { businessName, context } = await this.buildBusinessContext();
+      const { businessName, context } = await this.buildBusinessContext(businessId);
 
-      const result = await this.generateReply({
+      const result = await this.generateReply(businessId, {
         reviewText,
         rating,
         reviewerName,
@@ -243,7 +256,9 @@ export class AiService {
 
       await prisma.aiReplyHistory.create({
         data: {
+          businessId,
           reviewId,
+          channel,
           generatedReply: result.reply,
           tone:           config.defaultTone,
           model:          result.model,
@@ -252,9 +267,9 @@ export class AiService {
         },
       });
 
-      logger.info(`Auto-generated AI reply for review ${reviewId} via ${result.source}`);
+      logger.info(`Auto-generated AI reply for ${channel} review ${reviewId} via ${result.source}`);
     } catch (err) {
-      logger.warn(`Auto-reply generation failed for review ${reviewId}:`, String(err));
+      logger.warn(`Auto-reply generation failed for ${channel} review ${reviewId}:`, String(err));
     }
   }
 }

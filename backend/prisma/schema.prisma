@@ -247,7 +247,6 @@ model Review {
   updatedAt        DateTime @updatedAt
 
   reply     ReviewReply?
-  aiReplies AiReplyHistory[]
   business  Business?        @relation("TenantReviews", fields: [businessId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([businessId])
@@ -286,7 +285,12 @@ model ReviewReply {
 model AiReplyHistory {
   id             String   @id @default(cuid()) @db.NVarChar(36)
   businessId     String?                       @db.NVarChar(36)
+  // reviewId is polymorphic — points at Review.id, BookingComReview.id, or
+  // ExpediaReview.id depending on `channel`. No DB-level FK is possible across
+  // three different tables, so this is a plain indexed column, not a Prisma
+  // relation (see UnifiedAiReplyQueue.ts for how it's manually joined).
   reviewId       String                        @db.NVarChar(36)
+  channel        String   @default("google")   @db.NVarChar(20) // google | booking | expedia
   generatedReply String                        @db.NVarChar(Max)
   tone           String                        @db.NVarChar(50)
   model          String   @default("gpt-4o")   @db.NVarChar(100)
@@ -296,11 +300,11 @@ model AiReplyHistory {
   wasUsed        Boolean  @default(false)
   createdAt      DateTime @default(now())
 
-  review   Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   business Business? @relation("TenantAiHistory", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([businessId])
   @@index([reviewId])
+  @@index([channel])
   @@index([tone])
   @@index([wasUsed])
   @@map("ai_reply_history")
@@ -441,6 +445,7 @@ model Business {
   state          String?                        @db.NVarChar(100)
   city           String?                        @db.NVarChar(100)
   gstNumber      String?                        @db.NVarChar(50)
+  placeId        String?                        @db.NVarChar(255)
   timezone       String    @default("UTC")      @db.NVarChar(100)
   currency       String    @default("USD")      @db.NVarChar(10)
   language       String    @default("en")       @db.NVarChar(10)
@@ -498,6 +503,34 @@ model Business {
   bookingReviewLogs   BookingComReviewLog[]    @relation("TenantBookingReviewLogs")
   bookingPropertyScores BookingComPropertyScore[] @relation("TenantBookingPropertyScores")
   userPropertyAccess    UserPropertyAccess[]      @relation("TenantUserPropertyAccess")
+
+  expediaPropertyConfigs ExpediaPropertyConfig[] @relation("TenantExpediaConfigs")
+  expediaReviews         ExpediaReview[]         @relation("TenantExpediaReviews")
+  expediaSyncLogs        ExpediaSyncLog[]        @relation("TenantExpediaSyncLogs")
+
+  agodaPropertyConfigs AgodaPropertyConfig[] @relation("TenantAgodaConfigs")
+  agodaReviews         AgodaReview[]         @relation("TenantAgodaReviews")
+  agodaSyncLogs        AgodaSyncLog[]        @relation("TenantAgodaSyncLogs")
+
+  airbnbPropertyConfigs AirbnbPropertyConfig[] @relation("TenantAirbnbConfigs")
+  airbnbReviews         AirbnbReview[]         @relation("TenantAirbnbReviews")
+  airbnbSyncLogs        AirbnbSyncLog[]        @relation("TenantAirbnbSyncLogs")
+
+  tripcomPropertyConfigs TripComPropertyConfig[] @relation("TenantTripComConfigs")
+  tripcomReviews         TripComReview[]         @relation("TenantTripComReviews")
+  tripcomSyncLogs        TripComSyncLog[]        @relation("TenantTripComSyncLogs")
+
+  hostelworldPropertyConfigs HostelworldPropertyConfig[] @relation("TenantHostelworldConfigs")
+  hostelworldReviews         HostelworldReview[]         @relation("TenantHostelworldReviews")
+  hostelworldSyncLogs        HostelworldSyncLog[]        @relation("TenantHostelworldSyncLogs")
+
+  hotelbedsPropertyConfigs HotelbedsPropertyConfig[] @relation("TenantHotelbedsConfigs")
+  hotelbedsReviews         HotelbedsReview[]         @relation("TenantHotelbedsReviews")
+  hotelbedsSyncLogs        HotelbedsSyncLog[]        @relation("TenantHotelbedsSyncLogs")
+
+  travelokaPropertyConfigs TravelokaPropertyConfig[] @relation("TenantTravelokaConfigs")
+  travelokaReviews         TravelokaReview[]         @relation("TenantTravelokaReviews")
+  travelokaSyncLogs        TravelokaSyncLog[]        @relation("TenantTravelokaSyncLogs")
 
   @@index([ownerId])
   @@index([slug])
@@ -807,6 +840,7 @@ model BookingComHotelConfig {
   businessId            String                                      @db.NVarChar(36)
   hotelId               String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
   bookingHotelId        String                                      @db.NVarChar(100)  // Booking.com's own property id
+  propertyName          String?                                     @db.NVarChar(255)  // display name, set by the Add Property flow
   username              String?                                     @db.NVarChar(255)  // machine account username
   credentialsEncrypted  String?                                     @db.NVarChar(Max)  // AES-256-GCM JSON blob (username+password/secret)
   environment           String    @default("production")            @db.NVarChar(20)   // label only — Booking.com Review API has a single base URL
@@ -815,19 +849,23 @@ model BookingComHotelConfig {
   autoSyncEnabled       Boolean   @default(false)
   reviewSyncEnabled     Boolean   @default(true)
   replyEnabled          Boolean   @default(true)
+  syncIntervalMinutes   Int       @default(30)                                          // how often the scheduler should re-sync this hotel
   syncCursor            String?                                     @db.NVarChar(Max)  // last `next_page` URL seen, for diagnostics — resumption uses lastSuccessfulSyncAt as from_date
   lastSyncAt            DateTime?
   lastSuccessfulSyncAt  DateTime?
   lastError             String?                                     @db.NVarChar(Max)
-  healthStatus          String?                                     @db.NVarChar(20)   // healthy | degraded | error
+  healthStatus          String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  deletedAt             DateTime?                                                       // soft delete — historical reviews/sync logs are preserved
 
   business Business @relation("TenantBookingConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@unique([businessId, hotelId])
+  @@unique([bookingHotelId])
   @@index([businessId])
   @@index([hotelId])
+  @@index([deletedAt])
   @@map("bookingcom_hotel_configs")
 }
 
@@ -937,6 +975,7 @@ model BookingComSyncLog {
   newReviews      Int       @default(0)
   updatedReviews  Int       @default(0)
   failedReviews   Int       @default(0)
+  pagesFetched    Int       @default(0)
   startedAt       DateTime  @default(now())
   completedAt     DateTime?
   duration        Float?
@@ -977,4 +1016,636 @@ model BookingComReviewLog {
   @@index([event])
   @@index([createdAt])
   @@map("bookingcom_review_logs")
+}
+
+// ============================================================
+// EXPEDIA RAPID GUEST REVIEWS
+// ============================================================
+// Mirrors the Booking.com integration's shape (per-tenant property config +
+// review table + sync log) so both channels feed UnifiedReviewAnalytics.ts
+// the same way. Auth is EAN apikey+signature+timestamp (see modules/expedia/auth)
+// rather than Basic/Bearer, and there are no per-property credential overrides —
+// every property authenticates via the platform's Global Settings API key/secret.
+
+model ExpediaPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Expedia's own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)   // label only — signed against apiBaseUrl below
+  apiBaseUrl           String?                                     @db.NVarChar(500)  // defaults to https://api.ean.com
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantExpediaConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("expedia_property_configs")
+}
+
+// Guest reviews imported from the Expedia Rapid Guest Reviews API
+// (GET /v3/properties/{property_id}/guest-reviews, verified.recent[]).
+model ExpediaReview {
+  id                 String    @id @default(cuid())               @db.NVarChar(36)
+  businessId         String                                       @db.NVarChar(36)
+  hotelId            String                                       @db.NVarChar(36)
+  propertyId         String                                       @db.NVarChar(100)
+  reviewId           String                                       @db.NVarChar(255)  // Expedia's real review.id (Lodging Supply GraphQL API) — stable, not synthesized
+  reservationId      String?                                      @db.NVarChar(100)  // reservation.reservationIds[0].id
+  guestName          String                                       @db.NVarChar(255)
+  title              String?                                      @db.NVarChar(500)  // review.header
+  reviewText         String                                       @db.NVarChar(Max)
+  rating             Int                                                             // normalized to 1-5 — see mapper.ts for the 5pt/10pt (Hotels.com) heuristic
+  language           String?                                      @db.NVarChar(20)   // not present in the real API's review fields — always null for now
+  verificationSource String?                                      @db.NVarChar(255)  // not present in the real API's review fields — always null for now
+  stayDate           String?                                      @db.NVarChar(20)   // review.checkInDate
+  tripReason         String?                                      @db.NVarChar(50)   // not present in the real API's review fields — always null for now
+  travelCompanion    String?                                      @db.NVarChar(50)   // not present in the real API's review fields — always null for now
+  isEligibleForResponse Boolean @default(true)                                       // review.isEligibleForResponse — false once a response exists/is in moderation, or the review was imported
+  submittedAt        DateTime
+  replyText          String?                                      @db.NVarChar(Max)
+  replyTimestamp     DateTime?
+  isReplied          Boolean   @default(false)
+  rawApiResponse     String?                                      @db.NVarChar(Max)
+  lastSyncedAt       DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  business Business @relation("TenantExpediaReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("expedia_reviews")
+}
+
+model ExpediaSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantExpediaSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("expedia_sync_logs")
+}
+
+// Agoda guest reviews integration — MOCK ADAPTER (see services/agodaApiClient.ts).
+// Agoda does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model AgodaPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Agoda's own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantAgodaConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("agoda_property_configs")
+}
+
+model AgodaReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // Agoda's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantAgodaReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("agoda_reviews")
+}
+
+model AgodaSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantAgodaSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("agoda_sync_logs")
+}
+
+
+// Airbnb guest reviews integration — MOCK ADAPTER (see services/airbnbApiClient.ts).
+// Airbnb does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model AirbnbPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Airbnb's own listing id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantAirbnbConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("airbnb_property_configs")
+}
+
+model AirbnbReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // Airbnb's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantAirbnbReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("airbnb_reviews")
+}
+
+model AirbnbSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantAirbnbSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("airbnb_sync_logs")
+}
+
+
+// TripCom guest reviews integration — MOCK ADAPTER (see services/tripcomApiClient.ts).
+// TripCom does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model TripComPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Trip.com's own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantTripComConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("tripcom_property_configs")
+}
+
+model TripComReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // TripCom's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantTripComReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("tripcom_reviews")
+}
+
+model TripComSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantTripComSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("tripcom_sync_logs")
+}
+
+
+// Hostelworld guest reviews integration — MOCK ADAPTER (see services/hostelworldApiClient.ts).
+// Hostelworld does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model HostelworldPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Hostelworld's own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantHostelworldConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("hostelworld_property_configs")
+}
+
+model HostelworldReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // Hostelworld's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantHostelworldReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("hostelworld_reviews")
+}
+
+model HostelworldSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantHostelworldSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("hostelworld_sync_logs")
+}
+
+
+// Hotelbeds guest reviews integration — MOCK ADAPTER (see services/hotelbedsApiClient.ts).
+// Hotelbeds does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model HotelbedsPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Hotelbeds' own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantHotelbedsConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("hotelbeds_property_configs")
+}
+
+model HotelbedsReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // Hotelbeds's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantHotelbedsReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("hotelbeds_reviews")
+}
+
+model HotelbedsSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantHotelbedsSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("hotelbeds_sync_logs")
+}
+
+
+// Traveloka guest reviews integration — MOCK ADAPTER (see services/travelokaApiClient.ts).
+// Traveloka does not have a publicly-confirmed partner Reviews API wired up yet;
+// this module is structurally complete and follows the exact same pattern as
+// Booking.com/Expedia so real API calls can be swapped in once real
+// docs/credentials are available, without touching schema/repo/service shape.
+model TravelokaPropertyConfig {
+  id                   String    @id @default(cuid())              @db.NVarChar(36)
+  businessId           String                                      @db.NVarChar(36)
+  hotelId              String                                      @db.NVarChar(36)   // internal property id (Settings "properties" blob)
+  propertyId           String                                      @db.NVarChar(100)  // Traveloka's own property id
+  propertyName         String?                                     @db.NVarChar(255)
+  environment          String    @default("production")            @db.NVarChar(20)
+  apiBaseUrl           String?                                     @db.NVarChar(500)
+  apiEnabled           Boolean   @default(false)
+  autoSyncEnabled      Boolean   @default(false)
+  reviewSyncEnabled    Boolean   @default(true)
+  syncIntervalMinutes  Int       @default(30)
+  lastSyncAt           DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastError            String?                                     @db.NVarChar(Max)
+  healthStatus         String?                                     @db.NVarChar(20)   // healthy | degraded | error | pending
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  business Business @relation("TenantTravelokaConfigs", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([businessId, hotelId])
+  @@unique([propertyId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([deletedAt])
+  @@map("traveloka_property_configs")
+}
+
+model TravelokaReview {
+  id                    String    @id @default(cuid())               @db.NVarChar(36)
+  businessId            String                                       @db.NVarChar(36)
+  hotelId               String                                       @db.NVarChar(36)
+  propertyId            String                                       @db.NVarChar(100)
+  reviewId              String                                       @db.NVarChar(255)  // Traveloka's own review id (mock-generated until real API is wired)
+  guestName             String                                       @db.NVarChar(255)
+  title                 String?                                      @db.NVarChar(500)
+  reviewText            String                                       @db.NVarChar(Max)
+  rating                Int                                                             // normalized to platform's 1-5 scale
+  stayDate              String?                                      @db.NVarChar(20)
+  isEligibleForResponse Boolean   @default(true)
+  submittedAt           DateTime
+  replyText             String?                                      @db.NVarChar(Max)
+  replyTimestamp        DateTime?
+  isReplied             Boolean   @default(false)
+  rawApiResponse        String?                                      @db.NVarChar(Max)
+  lastSyncedAt          DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  business Business @relation("TenantTravelokaReviews", fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([hotelId, reviewId])
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([submittedAt])
+  @@map("traveloka_reviews")
+}
+
+model TravelokaSyncLog {
+  id             String    @id @default(cuid())      @db.NVarChar(36)
+  businessId     String                               @db.NVarChar(36)
+  hotelId        String                               @db.NVarChar(36)
+  status         String                               @db.NVarChar(20) // IN_PROGRESS | SUCCESS | FAILED | PARTIAL
+  triggeredBy    String                               @db.NVarChar(20) // cron | manual | retry
+  reviewsFetched Int       @default(0)
+  newReviews     Int       @default(0)
+  updatedReviews Int       @default(0)
+  failedReviews  Int       @default(0)
+  retryCount     Int       @default(0)
+  errorMessage   String?                              @db.NVarChar(Max)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  business Business @relation("TenantTravelokaSyncLogs", fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId])
+  @@index([hotelId])
+  @@index([startedAt])
+  @@map("traveloka_sync_logs")
 }

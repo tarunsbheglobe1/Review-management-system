@@ -7,6 +7,10 @@ import { logger } from "../utils/logger";
 
 const router = Router();
 
+// The Next.js app may be mounted under a basePath (e.g. /reviewadmin) — return
+// URLs to it need that prefix, unlike next/link which handles it automatically.
+const FRONTEND_BASE_PATH = process.env.FRONTEND_BASE_PATH || "";
+
 function getStripe(): Stripe | null {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key || key === "sk_test_...") return null;
@@ -82,8 +86,8 @@ router.post(
           quantity: 1,
         },
       ],
-      success_url: `${process.env.APP_URL || "http://localhost:3000"}/billing?success=true`,
-      cancel_url:  `${process.env.APP_URL || "http://localhost:3000"}/billing?canceled=true`,
+      success_url: `${process.env.APP_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/billing?success=true`,
+      cancel_url:  `${process.env.APP_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/billing?canceled=true`,
     });
 
     res.json({ success: true, data: { url: session.url } });
@@ -114,7 +118,7 @@ router.post(
 
     const session = await stripe.billingPortal.sessions.create({
       customer:   sub.stripeCustomerId,
-      return_url: `${process.env.APP_URL || "http://localhost:3000"}/billing`,
+      return_url: `${process.env.APP_URL || "http://localhost:3000"}${FRONTEND_BASE_PATH}/billing`,
     });
 
     res.json({ success: true, data: { url: session.url } });

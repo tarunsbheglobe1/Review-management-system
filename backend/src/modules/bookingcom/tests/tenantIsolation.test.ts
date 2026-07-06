@@ -113,7 +113,7 @@ describe("bookingConfigRepository — tenant isolation", () => {
     mockPrisma.bookingComHotelConfig.findFirst.mockResolvedValue(null);
     await configRepo.findByHotel("biz_1", "hotel_1");
     const callArgs = mockPrisma.bookingComHotelConfig.findFirst.mock.calls[0][0];
-    expect(callArgs.where).toEqual({ businessId: "biz_1", hotelId: "hotel_1" });
+    expect(callArgs.where).toEqual({ businessId: "biz_1", hotelId: "hotel_1", deletedAt: null });
   });
 });
 
