@@ -107,8 +107,21 @@ router.get("/callback", asyncHandler(async (req: AuthRequest, res: Response) => 
 // All routes below require authentication + tenant context
 router.use(authenticate, requireTenant);
 
+// Google Integration's connection setup is Super-Admin-managed only — tenant
+// users (any role) can view connection status/history and trigger a review
+// sync, but can no longer initiate, complete, disconnect, or auto-discover
+// the Google connection itself. This is the actual enforcement point (the
+// Settings UI disabling these buttons is only the visible half of it — this
+// is what makes it real).
+function blockTenantWrite(_req: AuthRequest, res: Response) {
+  return res.status(403).json({
+    success: false,
+    error: "Google Integration is managed by your Super Admin — contact them to connect, disconnect, or sync your Google Business Profile.",
+  });
+}
+
 // ─── GET /api/google/auth-url ──────────────────────────────────────────────────
-router.get("/auth-url", asyncHandler(async (req: AuthRequest, res: Response) => {
+router.get("/auth-url", blockTenantWrite, asyncHandler(async (req: AuthRequest, res: Response) => {
   const redirectUri =
     (req.query.redirect_uri as string) ||
     process.env.GOOGLE_REDIRECT_URI ||
@@ -129,7 +142,7 @@ router.get("/auth-url", asyncHandler(async (req: AuthRequest, res: Response) => 
 
 // ─── POST /api/google/callback (frontend posts code) ─────────────────────────
 // Alternative: frontend can POST the code instead of using the redirect flow
-router.post("/callback", asyncHandler(async (req: AuthRequest, res: Response) => {
+router.post("/callback", blockTenantWrite, asyncHandler(async (req: AuthRequest, res: Response) => {
   const { code, redirectUri: bodyRedirect } = req.body as { code?: string; redirectUri?: string };
   if (!code) return res.status(400).json({ success: false, error: "Authorization code required" });
 
@@ -170,7 +183,7 @@ router.post("/callback", asyncHandler(async (req: AuthRequest, res: Response) =>
 }));
 
 // ─── POST /api/google/disconnect ─────────────────────────────────────────────
-router.post("/disconnect", asyncHandler(async (req: AuthRequest, res: Response) => {
+router.post("/disconnect", blockTenantWrite, asyncHandler(async (req: AuthRequest, res: Response) => {
   const auth = await getGoogleAuth(req.businessId!);
   await prisma.googleAuth.update({
     where: { id: auth.id },
@@ -204,7 +217,7 @@ router.get("/locations", asyncHandler(async (req: AuthRequest, res: Response) =>
 
 // ─── POST /api/google/discover ───────────────────────────────────────────────
 // Auto-discover and save the first account + location, returns what was found
-router.post("/discover", asyncHandler(async (req: AuthRequest, res: Response) => {
+router.post("/discover", blockTenantWrite, asyncHandler(async (req: AuthRequest, res: Response) => {
   const businessId  = req.businessId!;
   const accessToken = await GoogleService.getValidAccessToken(businessId);
   if (!accessToken) {
@@ -361,7 +374,10 @@ router.get("/status", asyncHandler(async (req: AuthRequest, res: Response) => {
 }));
 
 // ─── POST /api/google/sync ────────────────────────────────────────────────────
-// Triggers a real sync via GoogleService (Business Profile API → Places API fallback)
+// Triggers a real sync via GoogleService (Business Profile API → Places API fallback).
+// Not gated by blockTenantWrite — fetching new reviews is a routine operational
+// action (same as the Sync buttons on the other OTA channels), not a change to
+// the Google connection/credentials itself.
 router.post("/sync", asyncHandler(async (req: AuthRequest, res: Response) => {
   const businessId = req.businessId!;
   const start   = Date.now();

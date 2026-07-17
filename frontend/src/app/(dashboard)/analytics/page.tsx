@@ -15,11 +15,25 @@ import {
   Clock, CheckCircle2, ThumbsUp, ThumbsDown, Bot, Globe2,
 } from "lucide-react";
 import { StatsCard } from "@/components/ui/StatsCard";
-import { analyticsApi, reviewsApi } from "@/lib/api";
+import { analyticsApi } from "@/lib/api";
 import Link from "next/link";
 
-const periods = ["7d", "30d", "90d", "1y"] as const;
-type Period = typeof periods[number];
+// Same RangeKey vocabulary as the Dashboard / Super Admin Dashboard / Reports
+// pages (backend/src/utils/dateRange.ts) — this used to be a separate
+// "7d/30d/90d/1y" selector that only actually reached the trends chart,
+// while summary/rating-distribution silently kept reading the backend's
+// default (last 7 days) no matter what was selected. One vocabulary, passed
+// to every query below, so every widget on this page reflects the same range.
+const RANGES = [
+  { key: "7d",        label: "7D" },
+  { key: "15d",       label: "15D" },
+  { key: "thisMonth", label: "This Month" },
+  { key: "lastMonth", label: "Last Month" },
+  { key: "thisYear",  label: "This Year" },
+  { key: "lastYear",  label: "Last Year" },
+  { key: "all",       label: "All Time" },
+] as const;
+type RangeKeyLocal = typeof RANGES[number]["key"];
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -32,17 +46,22 @@ interface ChannelSummary {
   repliedCount: number;
   unrepliedCount: number;
   replyRate: number;
+  avgReplyTimeHours: number | null;
 }
 
 interface Summary {
   totalReviews: number;
+  totalReviewsAllTime: number;
   averageRating: number;
   replyRate: number;
   reviewGrowth: number;
   positiveCount: number;
   negativeCount: number;
   neutralCount: number;
-  channels?: { google: ChannelSummary; booking: ChannelSummary; expedia: ChannelSummary };
+  repliedCount: number;
+  unrepliedCount: number;
+  avgReplyTimeHours: number | null;
+  channels?: { google: ChannelSummary; booking: ChannelSummary; expedia: ChannelSummary; agoda: ChannelSummary; tripadvisor: ChannelSummary };
 }
 
 interface TrendPoint {
@@ -55,6 +74,8 @@ interface TrendPoint {
   googleReviews: number;
   bookingReviews: number;
   expediaReviews: number;
+  agodaReviews: number;
+  tripadvisorReviews: number;
 }
 
 interface RatingDist {
@@ -63,13 +84,15 @@ interface RatingDist {
   google: number;
   booking: number;
   expedia: number;
+  agoda: number;
+  tripadvisor: number;
 }
 
 interface Keyword {
   word: string;
   count: number;
   sentiment: "positive" | "negative" | "neutral";
-  channels: ("google" | "booking" | "expedia")[];
+  channels: ("google" | "booking" | "expedia" | "agoda" | "tripadvisor")[];
 }
 
 interface MonthlyComp {
@@ -79,6 +102,8 @@ interface MonthlyComp {
   thisYearGoogle: number;
   thisYearBooking: number;
   thisYearExpedia: number;
+  thisYearAgoda: number;
+  thisYearTripadvisor: number;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -98,7 +123,7 @@ const CustomTooltip = ({
 }) => {
   if (active && payload && payload.length) {
     const point = payload[0]?.payload;
-    const hasChannelSplit = point && (point.googleReviews != null || point.bookingReviews != null || point.expediaReviews != null);
+    const hasChannelSplit = point && (point.googleReviews != null || point.bookingReviews != null || point.expediaReviews != null || point.agodaReviews != null || point.tripadvisorReviews != null);
     return (
       <div className="bg-popover border border-border rounded-lg p-3 shadow-lg text-xs">
         <p className="font-semibold text-foreground mb-2">{label}</p>
@@ -116,6 +141,10 @@ const CustomTooltip = ({
             <span>Booking.com: {point.bookingReviews ?? 0}</span>
             <span className="mx-1.5">·</span>
             <span>Expedia: {point.expediaReviews ?? 0}</span>
+            <span className="mx-1.5">·</span>
+            <span>Agoda: {point.agodaReviews ?? 0}</span>
+            <span className="mx-1.5">·</span>
+            <span>TripAdvisor: {point.tripadvisorReviews ?? 0}</span>
           </div>
         )}
       </div>
@@ -145,51 +174,61 @@ function EmptyChart({ label }: { label: string }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
-  const [period, setPeriod] = useState<Period>("1y");
+  const [range, setRange] = useState<RangeKeyLocal>("7d");
 
+  // queryKey includes `range` so every one of these refetches when the
+  // selector changes — previously only `getTrends` received the period at
+  // all, so switching the selector silently left the stat cards, rating
+  // distribution, and by-channel breakdown showing the backend's default
+  // (last 7 days) no matter what was picked.
   const { data: summaryRaw, isLoading: summaryLoading } = useQuery({
-    queryKey: ["analytics-summary"],
-    queryFn: () => analyticsApi.getSummary().then((r) => r.data.data as Summary),
+    queryKey: ["analytics-summary", range],
+    queryFn: () => analyticsApi.getSummary({ range }).then((r) => r.data.data as Summary),
     retry: 1,
   });
 
+  // The trend chart is deliberately a fixed 12-month view (it's a trend line,
+  // not a snapshot) — it does not follow the range selector above; labeled
+  // explicitly below so that's clear rather than implied.
   const { data: trendsRaw, isLoading: trendsLoading } = useQuery({
-    queryKey: ["analytics-trends", period],
-    queryFn: () => analyticsApi.getTrends(period).then((r) => r.data.data as TrendPoint[]),
-    enabled: (summaryRaw?.totalReviews ?? 0) > 0,
+    queryKey: ["analytics-trends", "1y"],
+    queryFn: () => analyticsApi.getTrends("1y").then((r) => r.data.data as TrendPoint[]),
+    enabled: (summaryRaw?.totalReviewsAllTime ?? 0) > 0,
     retry: 1,
   });
 
   const { data: ratingDistRaw, isLoading: ratingLoading } = useQuery({
-    queryKey: ["analytics-rating-distribution"],
-    queryFn: () => analyticsApi.getRatingDistribution().then((r) => r.data.data as RatingDist[]),
-    enabled: (summaryRaw?.totalReviews ?? 0) > 0,
+    queryKey: ["analytics-rating-distribution", range],
+    queryFn: () => analyticsApi.getRatingDistribution({ range }).then((r) => r.data.data as RatingDist[]),
+    enabled: (summaryRaw?.totalReviewsAllTime ?? 0) > 0,
     retry: 1,
   });
 
   const { data: keywordsRaw, isLoading: keywordsLoading } = useQuery({
     queryKey: ["analytics-keywords"],
     queryFn: () => analyticsApi.getKeywords().then((r) => r.data.data as Keyword[]),
-    enabled: (summaryRaw?.totalReviews ?? 0) > 0,
+    enabled: (summaryRaw?.totalReviewsAllTime ?? 0) > 0,
     retry: 1,
   });
 
   const { data: monthlyRaw, isLoading: monthlyLoading } = useQuery({
     queryKey: ["analytics-monthly-comparison"],
     queryFn: () => analyticsApi.getMonthlyComparison().then((r) => r.data.data as MonthlyComp[]),
-    enabled: (summaryRaw?.totalReviews ?? 0) > 0,
+    enabled: (summaryRaw?.totalReviewsAllTime ?? 0) > 0,
     retry: 1,
   });
-
-  const { data: pendingData } = useQuery({
-    queryKey: ["reviews-no-reply-count"],
-    queryFn: () => reviewsApi.getAll({ page: 1, limit: 1, hasReply: "false" }).then(r => r.data.data.total as number),
-    retry: 1,
-  });
-  const pendingReplies: number = pendingData ?? 0;
 
   const summary = summaryRaw ?? null;
-  const hasData = (summary?.totalReviews ?? 0) > 0;
+  // Lifetime total, not the range-scoped one — a tenant with real history
+  // but nothing in, say, the last 7 days should still see their normal
+  // dashboard, not the "no reviews yet, connect a channel" empty state.
+  const hasData = (summary?.totalReviewsAllTime ?? 0) > 0;
+  // Pending/replied come straight from the same range-scoped, all-5-channel
+  // summary as everything else on this page — this used to be a separate,
+  // Google-only, un-range-scoped `/reviews` query subtracted from the
+  // (5-channel, range-scoped) total, which could produce a nonsensical or
+  // even negative "Replied Reviews" count for any tenant using OTA channels.
+  const pendingReplies: number = summary?.unrepliedCount ?? 0;
   const trends = trendsRaw ?? [];
   const ratingDist = (ratingDistRaw ?? []).map((r, i) => ({ ...r, fill: RATING_COLORS[i] ?? "#94a3b8" }));
   const keywords = keywordsRaw ?? [];
@@ -280,9 +319,17 @@ export default function AnalyticsPage() {
     },
     {
       label: "Replied Reviews",
-      value: summaryLoading ? "—" : String(summary ? summary.totalReviews - pendingReplies : 0),
+      value: summaryLoading ? "—" : String(summary?.repliedCount ?? 0),
       sub: summary ? `${Math.round(summary.replyRate)}% reply rate` : "",
       icon: CheckCircle2, color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-900/20",
+    },
+    {
+      label: "Avg Reply Time",
+      value: summaryLoading ? "—" : summary?.avgReplyTimeHours != null
+        ? (summary.avgReplyTimeHours < 24 ? `${summary.avgReplyTimeHours}h` : `${Math.round(summary.avgReplyTimeHours / 24 * 10) / 10}d`)
+        : "—",
+      sub: summary?.avgReplyTimeHours != null ? "From review to reply" : "No replies yet",
+      icon: Clock, color: "text-cyan-500", bg: "bg-cyan-50 dark:bg-cyan-900/20",
     },
   ];
 
@@ -294,18 +341,18 @@ export default function AnalyticsPage() {
           <h2 className="text-2xl font-bold text-foreground">Analytics</h2>
           <p className="text-sm text-muted-foreground">Deep insights into your review performance</p>
         </div>
-        <div className="flex bg-muted rounded-lg p-0.5 border border-border">
-          {periods.map((p) => (
+        <div className="flex flex-wrap bg-muted rounded-lg p-0.5 border border-border">
+          {RANGES.map((r) => (
             <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                period === p
+              key={r.key}
+              onClick={() => setRange(r.key)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all whitespace-nowrap ${
+                range === r.key
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {p}
+              {r.label}
             </button>
           ))}
         </div>
@@ -319,7 +366,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Deep stats row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {deepStats.map(({ label, value, sub, icon: Icon, color, bg }) => (
           <div key={label} className="bg-card border border-border rounded-xl p-4">
             <div className={`w-7 h-7 rounded-lg flex items-center justify-center mb-2.5 ${bg}`}>
@@ -334,14 +381,19 @@ export default function AnalyticsPage() {
 
       {/* By Channel — every connected review source, broken out so the combined
           numbers above never read as a black box */}
-      {!summaryLoading && summary?.channels && (summary.channels.google.totalReviews + summary.channels.booking.totalReviews + summary.channels.expedia.totalReviews > 0) && (
+      {!summaryLoading && summary?.channels && (
+        summary.channels.google.totalReviews + summary.channels.booking.totalReviews + summary.channels.expedia.totalReviews
+        + summary.channels.agoda.totalReviews + summary.channels.tripadvisor.totalReviews > 0
+      ) && (
         <div className="bg-card border border-border rounded-xl p-5">
           <h3 className="text-sm font-semibold mb-3">By Channel</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {([
               { key: "google" as const, label: "Google", icon: Star, color: "text-amber-500", bg: "bg-amber-50 dark:bg-amber-900/20" },
               { key: "booking" as const, label: "Booking.com", icon: Globe2, color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-900/20" },
               { key: "expedia" as const, label: "Expedia", icon: Globe2, color: "text-violet-500", bg: "bg-violet-50 dark:bg-violet-900/20" },
+              { key: "agoda" as const, label: "Agoda", icon: Globe2, color: "text-rose-500", bg: "bg-rose-50 dark:bg-rose-900/20" },
+              { key: "tripadvisor" as const, label: "TripAdvisor", icon: Globe2, color: "text-green-500", bg: "bg-green-50 dark:bg-green-900/20" },
             ]).map(({ key, label, icon: Icon, color, bg }) => {
               const c = summary.channels![key];
               return (
@@ -399,7 +451,7 @@ export default function AnalyticsPage() {
           </div>
           <h3 className="text-lg font-semibold text-foreground mb-2">No data yet</h3>
           <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-6">
-            Analytics will populate once you connect a review channel — Google Business Profile, Booking.com, or Expedia — and sync reviews.
+            Analytics will populate once a review channel — Google Business Profile, Booking.com, Expedia, Agoda, or TripAdvisor — is connected and synced. Expedia, Agoda, and TripAdvisor are set up by your Super Admin.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
@@ -425,7 +477,19 @@ export default function AnalyticsPage() {
               href="/ota/expedia"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
             >
-              Connect Expedia
+              View Expedia
+            </Link>
+            <Link
+              href="/ota/agoda"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
+            >
+              View Agoda
+            </Link>
+            <Link
+              href="/ota/tripadvisor"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition"
+            >
+              View TripAdvisor
             </Link>
           </div>
         </motion.div>
@@ -515,7 +579,7 @@ export default function AnalyticsPage() {
                       }}
                       formatter={(value: number, _name: string, item: { payload?: RatingDist }) => {
                         const p = item?.payload;
-                        return [p ? `${value} (Google: ${p.google} · Booking.com: ${p.booking} · Expedia: ${p.expedia})` : value, "Reviews"];
+                        return [p ? `${value} (Google: ${p.google} · Booking.com: ${p.booking} · Expedia: ${p.expedia} · Agoda: ${p.agoda} · TripAdvisor: ${p.tripadvisor})` : value, "Reviews"];
                       }}
                     />
                     <Bar dataKey="count" radius={[0, 4, 4, 0]}>
@@ -641,7 +705,7 @@ export default function AnalyticsPage() {
                       }}
                       formatter={(value: number, name: string, item: { payload?: MonthlyComp }) => {
                         const p = item?.payload;
-                        if (name === "This Year" && p) return [`${value} (Google: ${p.thisYearGoogle} · Booking.com: ${p.thisYearBooking} · Expedia: ${p.thisYearExpedia})`, name];
+                        if (name === "This Year" && p) return [`${value} (Google: ${p.thisYearGoogle} · Booking.com: ${p.thisYearBooking} · Expedia: ${p.thisYearExpedia} · Agoda: ${p.thisYearAgoda} · TripAdvisor: ${p.thisYearTripadvisor})`, name];
                         return [value, name];
                       }}
                     />
@@ -707,10 +771,12 @@ export default function AnalyticsPage() {
                         <span className="text-xs font-medium text-foreground w-6 text-right">
                           {kw.count}
                         </span>
-                        <div className="flex items-center gap-0.5 w-8 flex-shrink-0" title={`Mentioned on: ${kw.channels.join(", ")}`}>
+                        <div className="flex items-center gap-0.5 w-12 flex-shrink-0" title={`Mentioned on: ${kw.channels.join(", ")}`}>
                           {kw.channels.includes("google") && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                           {kw.channels.includes("booking") && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
                           {kw.channels.includes("expedia") && <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />}
+                          {kw.channels.includes("agoda") && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
+                          {kw.channels.includes("tripadvisor") && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
                         </div>
                       </div>
                     );

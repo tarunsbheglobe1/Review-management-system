@@ -71,7 +71,7 @@ export const superAdminApi = {
   changePassword: (currentPassword: string, newPassword: string) => saApi.post("/superadmin/auth/change-password", { currentPassword, newPassword }),
 
   // Dashboard
-  getDashboard:   () => saApi.get("/superadmin/dashboard"),
+  getDashboard:   (params?: { range?: string }) => saApi.get("/superadmin/dashboard", { params }),
   getActivity:    () => saApi.get("/superadmin/dashboard/activity"),
   getSystemHealth:() => saApi.get("/superadmin/dashboard/system-health"),
 
@@ -138,7 +138,10 @@ export const reviewsApi = {
     api.put(`/reviews/${id}/reply/${replyId}`, { text }),
   deleteReply: (id: string, replyId: string) =>
     api.delete(`/reviews/${id}/reply/${replyId}`),
-  export: (format: "csv" | "pdf") =>
+  // Google-only, unfiltered — the backend has never had a PDF branch here
+  // (the old "csv"|"pdf" signature overstated it). For a real multi-channel,
+  // range-aware export, use analyticsApi.exportCsv instead.
+  export: (format: "csv") =>
     api.get("/reviews/export", { params: { format }, responseType: "blob" }),
 };
 
@@ -151,7 +154,7 @@ export const aiApi = {
     tone: string;
     instructions?: string;
     reviewId?: string;
-    channel?: "google" | "booking" | "expedia";
+    channel?: "google" | "booking" | "expedia" | "agoda" | "tripadvisor";
   }) => api.post("/ai/generate-reply", data),
   improveReply: (text: string, tone: string) =>
     api.post("/ai/improve-reply", { text, tone }),
@@ -168,14 +171,31 @@ export const automationApi = {
 
 // Analytics API
 export const analyticsApi = {
-  getSummary: () => api.get("/analytics/summary"),
+  getSummary: (params?: { range?: string }) => api.get("/analytics/summary", { params }),
   getTrends: (period: "7d" | "30d" | "90d" | "1y") =>
     api.get("/analytics/trends", { params: { period } }),
-  getRatingDistribution: () => api.get("/analytics/rating-distribution"),
+  getRatingDistribution: (params?: { range?: string }) => api.get("/analytics/rating-distribution", { params }),
   getSentimentTrends: (period: string) =>
     api.get("/analytics/sentiment-trends", { params: { period } }),
   getKeywords: () => api.get("/analytics/keywords"),
   getMonthlyComparison: () => api.get("/analytics/monthly-comparison"),
+  // Unified export across all 5 channels for the selected range.
+  exportCsv: (range: string) => api.get("/analytics/export", { params: { range, format: "csv" }, responseType: "blob" }),
+};
+
+// Review QR Codes API — saved links (Google, other OTAs, custom) that get
+// rendered as scannable QR codes on the Settings > QR Codes page.
+export const reviewQrApi = {
+  list:   () => api.get("/review-qr"),
+  create: (data: { label: string; channel: string; url: string }) => api.post("/review-qr", data),
+  update: (id: string, data: Partial<{ label: string; channel: string; url: string }>) => api.put(`/review-qr/${id}`, data),
+  remove: (id: string) => api.delete(`/review-qr/${id}`),
+};
+
+// Which channels the Super Admin has activated for this tenant — drives the
+// Sidebar's nav items (a deactivated channel hides its link entirely).
+export const channelsApi = {
+  getStatus: () => api.get("/channels/status"),
 };
 
 // Settings API
@@ -303,6 +323,29 @@ export const superAdminAgodaApi = {
 };
 
 
+export const tripAdvisorApi = {
+  getReviews: (params?: Record<string, unknown>) => api.get("/tripadvisor/reviews", { params }),
+  getReview: (id: string) => api.get(`/tripadvisor/reviews/${id}`),
+  reply: (id: string, text: string) => api.post(`/tripadvisor/reviews/${id}/reply`, { text }),
+  sync: (hotelId?: string) => api.post("/tripadvisor/sync", hotelId ? { hotelId } : {}),
+  getSyncLogs: (hotelId?: string) => api.get("/tripadvisor/sync-logs", { params: hotelId ? { hotelId } : {} }),
+};
+
+export const superAdminTripAdvisorApi = {
+  getConnections: () => saApi.get("/superadmin/tripadvisor"),
+  getConnection: (id: string) => saApi.get(`/superadmin/tripadvisor/${id}`),
+  getLogs: (id: string) => saApi.get(`/superadmin/tripadvisor/${id}/logs`),
+  enable: (id: string) => saApi.post(`/superadmin/tripadvisor/${id}/enable`),
+  disable: (id: string) => saApi.post(`/superadmin/tripadvisor/${id}/disable`),
+  testConnection: (id: string) => saApi.post(`/superadmin/tripadvisor/${id}/test-connection`),
+  forceSync: (id: string) => saApi.post(`/superadmin/tripadvisor/${id}/force-sync`),
+  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/tripadvisor/reviews", { params }),
+  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/tripadvisor/properties", data),
+  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/tripadvisor/properties/${id}`, data),
+  deleteProperty: (id: string) => saApi.delete(`/superadmin/tripadvisor/properties/${id}`),
+  search: (query: string, category?: string) => saApi.get("/superadmin/tripadvisor/search", { params: { query, category } }),
+};
+
 export const airbnbApi = {
   getReviews: (params?: Record<string, unknown>) => api.get("/airbnb/reviews", { params }),
   getReview: (id: string) => api.get(`/airbnb/reviews/${id}`),
@@ -323,98 +366,13 @@ export const superAdminAirbnbApi = {
   createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/airbnb/properties", data),
   updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/airbnb/properties/${id}`, data),
   deleteProperty: (id: string) => saApi.delete(`/superadmin/airbnb/properties/${id}`),
+  certificationCheck: (id: string) => saApi.post(`/superadmin/airbnb/${id}/certification-check`),
 };
 
-
-export const tripcomApi = {
-  getReviews: (params?: Record<string, unknown>) => api.get("/tripcom/reviews", { params }),
-  getReview: (id: string) => api.get(`/tripcom/reviews/${id}`),
-  reply: (id: string, text: string) => api.post(`/tripcom/reviews/${id}/reply`, { text }),
-  sync: (hotelId?: string) => api.post("/tripcom/sync", hotelId ? { hotelId } : {}),
-  getSyncLogs: (hotelId?: string) => api.get("/tripcom/sync-logs", { params: hotelId ? { hotelId } : {} }),
-};
-
-export const superAdminTripComApi = {
-  getConnections: () => saApi.get("/superadmin/tripcom"),
-  getConnection: (id: string) => saApi.get(`/superadmin/tripcom/${id}`),
-  getLogs: (id: string) => saApi.get(`/superadmin/tripcom/${id}/logs`),
-  enable: (id: string) => saApi.post(`/superadmin/tripcom/${id}/enable`),
-  disable: (id: string) => saApi.post(`/superadmin/tripcom/${id}/disable`),
-  testConnection: (id: string) => saApi.post(`/superadmin/tripcom/${id}/test-connection`),
-  forceSync: (id: string) => saApi.post(`/superadmin/tripcom/${id}/force-sync`),
-  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/tripcom/reviews", { params }),
-  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/tripcom/properties", data),
-  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/tripcom/properties/${id}`, data),
-  deleteProperty: (id: string) => saApi.delete(`/superadmin/tripcom/properties/${id}`),
-};
-
-
-export const hostelworldApi = {
-  getReviews: (params?: Record<string, unknown>) => api.get("/hostelworld/reviews", { params }),
-  getReview: (id: string) => api.get(`/hostelworld/reviews/${id}`),
-  reply: (id: string, text: string) => api.post(`/hostelworld/reviews/${id}/reply`, { text }),
-  sync: (hotelId?: string) => api.post("/hostelworld/sync", hotelId ? { hotelId } : {}),
-  getSyncLogs: (hotelId?: string) => api.get("/hostelworld/sync-logs", { params: hotelId ? { hotelId } : {} }),
-};
-
-export const superAdminHostelworldApi = {
-  getConnections: () => saApi.get("/superadmin/hostelworld"),
-  getConnection: (id: string) => saApi.get(`/superadmin/hostelworld/${id}`),
-  getLogs: (id: string) => saApi.get(`/superadmin/hostelworld/${id}/logs`),
-  enable: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/enable`),
-  disable: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/disable`),
-  testConnection: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/test-connection`),
-  forceSync: (id: string) => saApi.post(`/superadmin/hostelworld/${id}/force-sync`),
-  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/hostelworld/reviews", { params }),
-  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/hostelworld/properties", data),
-  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/hostelworld/properties/${id}`, data),
-  deleteProperty: (id: string) => saApi.delete(`/superadmin/hostelworld/properties/${id}`),
-};
-
-
-export const hotelbedsApi = {
-  getReviews: (params?: Record<string, unknown>) => api.get("/hotelbeds/reviews", { params }),
-  getReview: (id: string) => api.get(`/hotelbeds/reviews/${id}`),
-  reply: (id: string, text: string) => api.post(`/hotelbeds/reviews/${id}/reply`, { text }),
-  sync: (hotelId?: string) => api.post("/hotelbeds/sync", hotelId ? { hotelId } : {}),
-  getSyncLogs: (hotelId?: string) => api.get("/hotelbeds/sync-logs", { params: hotelId ? { hotelId } : {} }),
-};
-
-export const superAdminHotelbedsApi = {
-  getConnections: () => saApi.get("/superadmin/hotelbeds"),
-  getConnection: (id: string) => saApi.get(`/superadmin/hotelbeds/${id}`),
-  getLogs: (id: string) => saApi.get(`/superadmin/hotelbeds/${id}/logs`),
-  enable: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/enable`),
-  disable: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/disable`),
-  testConnection: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/test-connection`),
-  forceSync: (id: string) => saApi.post(`/superadmin/hotelbeds/${id}/force-sync`),
-  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/hotelbeds/reviews", { params }),
-  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/hotelbeds/properties", data),
-  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/hotelbeds/properties/${id}`, data),
-  deleteProperty: (id: string) => saApi.delete(`/superadmin/hotelbeds/properties/${id}`),
-};
-
-
-export const travelokaApi = {
-  getReviews: (params?: Record<string, unknown>) => api.get("/traveloka/reviews", { params }),
-  getReview: (id: string) => api.get(`/traveloka/reviews/${id}`),
-  reply: (id: string, text: string) => api.post(`/traveloka/reviews/${id}/reply`, { text }),
-  sync: (hotelId?: string) => api.post("/traveloka/sync", hotelId ? { hotelId } : {}),
-  getSyncLogs: (hotelId?: string) => api.get("/traveloka/sync-logs", { params: hotelId ? { hotelId } : {} }),
-};
-
-export const superAdminTravelokaApi = {
-  getConnections: () => saApi.get("/superadmin/traveloka"),
-  getConnection: (id: string) => saApi.get(`/superadmin/traveloka/${id}`),
-  getLogs: (id: string) => saApi.get(`/superadmin/traveloka/${id}/logs`),
-  enable: (id: string) => saApi.post(`/superadmin/traveloka/${id}/enable`),
-  disable: (id: string) => saApi.post(`/superadmin/traveloka/${id}/disable`),
-  testConnection: (id: string) => saApi.post(`/superadmin/traveloka/${id}/test-connection`),
-  forceSync: (id: string) => saApi.post(`/superadmin/traveloka/${id}/force-sync`),
-  getAllReviews: (params?: Record<string, unknown>) => saApi.get("/superadmin/traveloka/reviews", { params }),
-  createProperty: (data: Record<string, unknown>) => saApi.post("/superadmin/traveloka/properties", data),
-  updateProperty: (id: string, data: Record<string, unknown>) => saApi.put(`/superadmin/traveloka/properties/${id}`, data),
-  deleteProperty: (id: string) => saApi.delete(`/superadmin/traveloka/properties/${id}`),
+// Google is OAuth-connected per-tenant (not a multi-property adapter like
+// the OTA channels) — read-only status list, no create/enable/disable here.
+export const superAdminGoogleApi = {
+  getConnections: () => saApi.get("/superadmin/google"),
 };
 
 

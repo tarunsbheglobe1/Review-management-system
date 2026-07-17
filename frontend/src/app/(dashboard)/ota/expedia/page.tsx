@@ -4,7 +4,7 @@ import { useState, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  Search, RefreshCw, Star, ChevronLeft, ChevronRight, Loader2, MessageSquare, ChevronDown, Send,
+  Search, RefreshCw, Star, ChevronLeft, ChevronRight, Loader2, MessageSquare, ChevronDown, Send, ShieldOff,
 } from "lucide-react";
 import { expediaApi } from "@/lib/api";
 
@@ -29,14 +29,17 @@ export default function ExpediaReviewsPage() {
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["expedia-reviews", search, replyStatus, page],
     queryFn: () =>
       expediaApi
         .getReviews({ page, limit: 20, search: search || undefined, replyStatus: replyStatus !== "all" ? replyStatus : undefined })
         .then((r) => r.data.data),
     placeholderData: (prev) => prev,
+    retry: (failureCount, err: any) => err?.response?.data?.channelDisabled ? false : failureCount < 3,
   });
+
+  const channelDisabled = (error as any)?.response?.data?.channelDisabled === true;
 
   const reviews: ExpediaReview[] = data?.reviews ?? [];
   const total = data?.total ?? 0;
@@ -60,6 +63,18 @@ export default function ExpediaReviewsPage() {
   });
 
   const ratingColor = (r: number) => (r >= 4 ? "text-emerald-600" : r >= 3 ? "text-amber-500" : "text-red-500");
+
+  if (channelDisabled) {
+    return (
+      <div className="p-6 md:p-8 max-w-7xl mx-auto">
+        <div className="flex flex-col items-center justify-center gap-3 py-24 text-center border-2 border-dashed border-border rounded-2xl">
+          <ShieldOff className="w-10 h-10 text-muted-foreground" />
+          <p className="font-semibold text-foreground">Expedia isn't enabled for your account</p>
+          <p className="text-sm text-muted-foreground max-w-sm">Contact your Super Admin to activate this channel.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">

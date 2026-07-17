@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Settings, Save, Loader2, RefreshCw, Eye, EyeOff } from "lucide-react";
+import { Settings, Save, Loader2, RefreshCw, Eye, EyeOff, CheckCircle2 } from "lucide-react";
 import { superAdminApi } from "@/lib/api";
 import { toast } from "sonner";
 
@@ -12,6 +12,8 @@ const SECTIONS = [
   { id: "google",      label: "Google OAuth"},
   { id: "bookingcom",  label: "Booking.com"},
   { id: "expedia",     label: "Expedia"     },
+  { id: "agoda",       label: "Agoda"       },
+  { id: "tripadvisor", label: "TripAdvisor" },
   { id: "ai",          label: "AI Settings" },
   { id: "branding",    label: "Branding"    },
   { id: "billing",     label: "Billing"     },
@@ -50,6 +52,18 @@ const SECTION_FIELDS: Record<string, { key: string; label: string; type?: string
     { key: "apiKey",    label: "Username (OAuth2 client ID, e.g. \"EQC...\")", placeholder: "EQC..." },
     { key: "apiSecret", label: "Password (OAuth2 client secret)", type: "password", placeholder: "Enter Expedia API password" },
   ],
+  agoda: [
+    { key: "baseUrl",    label: "API Base URL",                      placeholder: "https://your-agoda-feed-domain.example" },
+    { key: "authMode",   label: "Auth Mode (\"apikey\" or \"token\")", placeholder: "apikey" },
+    { key: "apiKey",     label: "API Key (used when Auth Mode = apikey)", type: "password", placeholder: "Enter Agoda API key" },
+    { key: "token",      label: "Token (used when Auth Mode = token)",    type: "password", placeholder: "Enter Agoda token" },
+    { key: "siteId",     label: "Site ID (required when Auth Mode = token)", placeholder: "Enter Agoda site ID" },
+    { key: "languageId", label: "Review Language ID (mlanguage_id)", placeholder: "1" },
+  ],
+  tripadvisor: [
+    { key: "apiKey",   label: "Terra API Key", type: "password", placeholder: "Enter TripAdvisor Terra API key" },
+    { key: "language", label: "Review Language",  placeholder: "en" },
+  ],
   ai: [
     { key: "provider",        label: "AI Provider",        placeholder: "openai"              },
     { key: "model",           label: "Model",              placeholder: "gpt-4o-mini"         },
@@ -77,21 +91,43 @@ const SECTION_FIELDS: Record<string, { key: string; label: string; type?: string
   ],
 };
 
+const MASKED_SENTINEL = "***masked***";
+
 function SettingField({ label, value, onChange, type = "text", placeholder }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string;
 }) {
   const [show, setShow] = useState(false);
   const isSecret = type === "password";
+  // The server sends this sentinel back for a secret that's already stored,
+  // rather than the real value. Showing it verbatim (previously: literally
+  // the text "***masked***" once you clicked the eye icon) reads as broken —
+  // display the field as empty instead, with a "Saved" badge + hint, while
+  // still letting an untouched field submit the sentinel unchanged so the
+  // real stored value is never overwritten.
+  const isMaskedSentinel = value === MASKED_SENTINEL;
+  const displayValue = isMaskedSentinel ? "" : value;
+
   return (
     <div>
-      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">{label}</label>
+      <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+        {label}
+        {isMaskedSentinel && (
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 rounded-full">
+            <CheckCircle2 className="w-2.5 h-2.5" /> Saved
+          </span>
+        )}
+      </label>
       <div className="relative">
         <input
           type={isSecret && !show ? "password" : "text"}
-          value={value}
+          value={displayValue}
           onChange={e => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl text-slate-900 dark:text-white text-sm placeholder-slate-300 dark:placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition pr-10"
+          placeholder={isMaskedSentinel ? "●●●●●●●●●●●●●●●● (saved — leave blank to keep, or type to replace)" : placeholder}
+          className={`w-full px-4 py-2.5 border rounded-xl text-sm transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 pr-10 ${
+            isMaskedSentinel
+              ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white placeholder-emerald-600/70 dark:placeholder-emerald-400/70"
+              : "bg-slate-50 dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white placeholder-slate-300 dark:placeholder-slate-600"
+          }`}
         />
         {isSecret && (
           <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
@@ -111,9 +147,18 @@ export default function SettingsPage() {
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["sa-settings"],
     queryFn: async () => (await superAdminApi.getSettings()).data.data,
+    // This is admin-edited config, not live data — a background refetch
+    // (e.g. triggered by switching tabs to copy a credential and back,
+    // exactly the workflow this page requires) must never silently
+    // overwrite an in-progress, unsaved edit. Without this, that refetch
+    // clobbers `values` back to the fetched (masked) state and resets
+    // `dirty` to false, hiding the Save button — the edit looks like it
+    // "didn't save" when it was actually just wiped before Save was clicked.
+    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
+    if (dirty) return; // never clobber an in-progress, unsaved edit
     if (data?.settings) {
       const bySection: Record<string, Record<string, string>> = {};
       Object.entries(data.settings).forEach(([section, fields]: [string, any]) => {
@@ -126,6 +171,10 @@ export default function SettingsPage() {
       setValues(bySection);
       setDirty(false);
     }
+    // Intentionally only reacts to `data` changing — `dirty` is read as a
+    // guard against the *current* render's value, not something this effect
+    // should re-run for on its own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   const saveMutation = useMutation({

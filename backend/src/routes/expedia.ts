@@ -1,11 +1,13 @@
 import { Router } from "express";
 import { authenticate, requireTenant, requireRole } from "../middleware/auth";
 import { asyncHandler } from "../middleware/errorHandler";
+import { requireChannelEnabled } from "../middleware/channelEnabled";
 import * as reviewController from "../modules/expedia/controllers/expediaReviewController";
 
 const router = Router();
 router.use(authenticate);
 router.use(requireTenant);
+router.use(requireChannelEnabled("expedia"));
 
 export const VIEW_ROLES = ["OWNER", "MANAGER", "RECEPTION", "ADMIN"];
 export const REPLY_ROLES = ["OWNER", "MANAGER", "ADMIN"];

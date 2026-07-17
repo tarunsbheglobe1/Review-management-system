@@ -1,4 +1,5 @@
 import { prisma } from "../../../lib/prisma";
+import { encrypt } from "../../../utils/encryption";
 import { CreateAirbnbPropertyInput, UpdateAirbnbPropertyInput } from "../validators/airbnb.validators";
 
 // Every method requires businessId and scopes the query by it — tenant
@@ -17,19 +18,16 @@ export async function listByBusiness(businessId: string) {
   return prisma.airbnbPropertyConfig.findMany({ where: { businessId, deletedAt: null }, orderBy: { createdAt: "desc" } });
 }
 
-// Platform-wide uniqueness check on Airbnb's own property id. Only
-// active rows count as a conflict; a soft-deleted row with the same
-// propertyId is handled separately via findDeletedByPropertyId so a re-added
-// property can revive its old config instead of being blocked forever.
+// Platform-wide uniqueness check on Airbnb's own listing id. Only active
+// rows count as a conflict; a soft-deleted row with the same propertyId is
+// handled separately via findDeletedByPropertyId so a re-added property can
+// revive its old config instead of being blocked forever.
 export async function findByPropertyId(propertyId: string, excludeId?: string) {
   return prisma.airbnbPropertyConfig.findFirst({
     where: { propertyId, deletedAt: null, ...(excludeId ? { id: { not: excludeId } } : {}) },
   });
 }
 
-// Finds a previously soft-deleted config occupying this propertyId's unique
-// slot — the DB constraint doesn't exempt soft-deleted rows, so this is what
-// a re-add flow must revive instead of inserting a new row.
 export async function findDeletedByPropertyId(propertyId: string) {
   return prisma.airbnbPropertyConfig.findFirst({
     where: { propertyId, deletedAt: { not: null } },
@@ -44,6 +42,7 @@ export async function createProperty(hotelId: string, input: CreateAirbnbPropert
       hotelId,
       propertyId: input.propertyId,
       propertyName: input.propertyName,
+      oauthTokenEncrypted: encrypt(input.oauthToken),
       environment: "production",
       apiEnabled: input.active,
       autoSyncEnabled: input.autoSync,
@@ -62,6 +61,7 @@ export async function updateProperty(id: string, input: UpdateAirbnbPropertyInpu
     data: {
       propertyId: input.propertyId ?? existing.propertyId,
       propertyName: input.propertyName ?? existing.propertyName,
+      oauthTokenEncrypted: input.oauthToken ? encrypt(input.oauthToken) : existing.oauthTokenEncrypted,
       apiEnabled: input.active ?? existing.apiEnabled,
       autoSyncEnabled: input.autoSync ?? existing.autoSyncEnabled,
       syncIntervalMinutes: input.syncInterval ?? existing.syncIntervalMinutes,
@@ -80,6 +80,7 @@ export async function reviveProperty(id: string, input: CreateAirbnbPropertyInpu
       deletedAt: null,
       propertyId: input.propertyId,
       propertyName: input.propertyName,
+      oauthTokenEncrypted: encrypt(input.oauthToken),
       environment: "production",
       apiEnabled: input.active,
       autoSyncEnabled: input.autoSync,

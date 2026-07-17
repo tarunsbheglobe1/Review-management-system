@@ -20,7 +20,6 @@ export function buildWhere(businessId: string, filters: ReviewFilterInput): Pris
   if (filters.search) {
     where.OR = [
       { guestName: { contains: filters.search } },
-      { title: { contains: filters.search } },
       { reviewText: { contains: filters.search } },
     ];
   }
@@ -101,7 +100,6 @@ export async function listForSuperAdmin(filters: { businessId?: string; hotelId?
   if (filters.search) {
     where.OR = [
       { guestName: { contains: filters.search } },
-      { title: { contains: filters.search } },
       { reviewText: { contains: filters.search } },
     ];
   }

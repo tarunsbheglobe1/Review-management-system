@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Building2, Settings, FileText, LogOut,
   ChevronLeft, ChevronRight, Shield, Users, Activity,
-  AlertTriangle, ChevronDown, UserCog, Globe2, Sun, Moon,
+  AlertTriangle, ChevronDown, UserCog, Link2, Sun, Moon, LayoutGrid, Map,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSuperAdminStore } from "@/store/superAdminStore";
@@ -16,21 +16,27 @@ import { toast } from "sonner";
 import { superAdminApi } from "@/lib/api";
 import Cookies from "js-cookie";
 
+const CHANNELS_SUBITEMS = [
+  { label: "Channel Dashboard",  href: "/superadmin/channels", view: "dashboard", icon: LayoutGrid },
+  { label: "Property Dashboard", href: "/superadmin/channels", view: "mapping",   icon: Map },
+];
+
 const navItems = [
   { label: "Dashboard",   href: "/superadmin/dashboard",  icon: LayoutDashboard },
   { label: "Tenants",     href: "/superadmin/tenants",    icon: Building2 },
   { label: "Users",       href: "/superadmin/users",      icon: Users },
   { label: "Admins",      href: "/superadmin/admins",     icon: UserCog },
-  { label: "Booking.com", href: "/superadmin/bookingcom", icon: Globe2 },
-  { label: "Expedia",     href: "/superadmin/expedia",    icon: Globe2 },
+  { label: "Channels",    href: null,                     icon: Link2, children: CHANNELS_SUBITEMS },
   { label: "Audit Logs",  href: "/superadmin/audit",      icon: FileText },
   { label: "Settings",    href: "/superadmin/settings",   icon: Settings },
 ];
 
 function SuperAdminSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const { superAdmin, logout } = useSuperAdminStore();
+  const [channelsOpen, setChannelsOpen] = useState(() => pathname.startsWith("/superadmin/channels"));
 
   const handleLogout = async () => {
     try { await superAdminApi.logout(); } catch {}
@@ -77,17 +83,21 @@ function SuperAdminSidebar({ collapsed, setCollapsed }: { collapsed: boolean; se
       <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
-          return (
-            <Link key={item.href} href={item.href}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150",
-                isActive ? "bg-red-600/20 text-red-700 dark:text-red-400 border border-red-600/30"
-                         : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800",
-                collapsed && "justify-center px-2"
-              )}
-              title={collapsed ? item.label : undefined}
-            >
+          const hasChildren = "children" in item && !!item.children;
+          const childActiveSelf = hasChildren && pathname.startsWith("/superadmin/channels");
+          const isActive = item.href
+            ? (pathname === item.href || pathname.startsWith(item.href + "/"))
+            : childActiveSelf;
+
+          const rowClassName = cn(
+            "flex-1 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 min-w-0",
+            isActive ? "bg-red-600/20 text-red-700 dark:text-red-400 border border-red-600/30"
+                     : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800",
+            collapsed && "justify-center px-2"
+          );
+
+          const rowContent = (
+            <>
               <Icon className="w-4 h-4 flex-shrink-0" />
               <AnimatePresence>
                 {!collapsed && (
@@ -96,7 +106,70 @@ function SuperAdminSidebar({ collapsed, setCollapsed }: { collapsed: boolean; se
                   </motion.span>
                 )}
               </AnimatePresence>
-            </Link>
+            </>
+          );
+
+          return (
+            <div key={item.label}>
+              <div className="flex items-center gap-0.5">
+                {item.href ? (
+                  <Link href={item.href} className={rowClassName} title={collapsed ? item.label : undefined}>
+                    {rowContent}
+                  </Link>
+                ) : (
+                  <button onClick={() => hasChildren && setChannelsOpen((o) => !o)} className={rowClassName} title={collapsed ? item.label : undefined}>
+                    {rowContent}
+                  </button>
+                )}
+
+                {hasChildren && !collapsed && (
+                  <button
+                    onClick={() => setChannelsOpen((o) => !o)}
+                    className="flex-shrink-0 p-2 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                    title={channelsOpen ? "Collapse" : "Expand"}
+                  >
+                    <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", channelsOpen && "rotate-180")} />
+                  </button>
+                )}
+              </div>
+
+              {hasChildren && (
+                <AnimatePresence>
+                  {channelsOpen && !collapsed && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pl-6 mt-0.5 space-y-0.5 border-l border-slate-200 dark:border-slate-700 ml-5">
+                        {(item.children as typeof CHANNELS_SUBITEMS).map((child) => {
+                          const ChildIcon = child.icon;
+                          const currentView = searchParams.get("view") || "dashboard";
+                          const childActive = pathname === child.href && currentView === child.view;
+                          return (
+                            <Link
+                              key={child.label}
+                              href={`${child.href}?view=${child.view}`}
+                              className={cn(
+                                "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors",
+                                childActive
+                                  ? "text-red-700 dark:text-red-400 bg-red-600/10"
+                                  : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800"
+                              )}
+                            >
+                              <ChildIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                              <span className="truncate">{child.label}</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              )}
+            </div>
           );
         })}
       </nav>

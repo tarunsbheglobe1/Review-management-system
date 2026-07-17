@@ -1,3 +1,4 @@
+import { decrypt } from "../../../utils/encryption";
 import * as configRepo from "../repositories/airbnbConfigRepository";
 
 export class AirbnbAuthError extends Error {
@@ -7,19 +8,21 @@ export class AirbnbAuthError extends Error {
   }
 }
 
+const DEFAULT_BASE_URL = "https://api.airbnb.com/v2";
+
 export interface ResolvedAirbnbAuth {
-  propertyId: string;
+  propertyId: string; // Airbnb's listing_id
   hotelId: string;
+  baseUrl: string;
+  oauthToken: string; // X-Airbnb-OAuth-Token header value — the listing owner's own token
 }
 
-// MOCK ADAPTER: real Airbnb auth isn't implemented yet (no confirmed
-// public Reviews API). This still enforces the same gating a real
-// integration would (config must exist + be enabled), so the sync/reply
-// flow and error paths are exercised for real — only the actual network
-// call in airbnbApiClient.ts is mocked. Real credential validation (API
-// key/secret, OAuth, etc. — whatever Airbnb ends up requiring) goes
-// here once real docs are available, reading from Global Settings section
-// "airbnb" the same way expediaAuth.ts/bookingAuth.ts do.
+// Airbnb explicitly documents that reviews can only be retrieved with the
+// listing owner's own access token — a co-host's (or any platform-wide)
+// token gets a 403. So, unlike Booking.com/Expedia/Agoda/TripAdvisor, there
+// is no Global Settings fallback here: every property must carry its own
+// token, entered by the tenant/Super Admin after completing Airbnb's
+// partner OAuth flow outside this app.
 export async function resolveAuth(businessId: string, hotelId: string): Promise<ResolvedAirbnbAuth> {
   const config = await configRepo.findByHotel(businessId, hotelId);
   if (!config) {
@@ -28,5 +31,14 @@ export async function resolveAuth(businessId: string, hotelId: string): Promise<
   if (!config.apiEnabled) {
     throw new AirbnbAuthError("Airbnb integration is disabled for this property.");
   }
-  return { propertyId: config.propertyId, hotelId };
+  if (!config.oauthTokenEncrypted) {
+    throw new AirbnbAuthError("No Airbnb OAuth token configured for this property — add the listing owner's access token in the Super Admin console.");
+  }
+
+  return {
+    propertyId: config.propertyId,
+    hotelId,
+    baseUrl: DEFAULT_BASE_URL,
+    oauthToken: decrypt(config.oauthTokenEncrypted),
+  };
 }

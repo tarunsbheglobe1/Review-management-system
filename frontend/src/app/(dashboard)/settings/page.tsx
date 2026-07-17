@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  Globe, Brain, Building2, Bell,
+  Globe, Brain, Building2,
   Eye, EyeOff, Save, Check, AlertCircle, Shield,
   ChevronRight, Loader2, TestTube, RefreshCw,
   WifiOff, Wifi, Link2, Clock, FileText, BarChart3,
@@ -12,19 +12,21 @@ import {
   MapPin, Phone, AtSign, Star, Users, Utensils,
   Waves, Dumbbell, Car, Wifi as WifiIcon, Coffee,
   BriefcaseBusiness, Sparkles, ChevronDown, ChevronUp,
+  QrCode, Download, Trash2, Copy, Plus,
 } from "lucide-react";
 import { toast } from "sonner";
-import { settingsApi, googleApi, analyticsApi } from "@/lib/api";
+import QRCode from "qrcode";
+import { settingsApi, googleApi, analyticsApi, reviewQrApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
-type Section = "integration" | "google" | "openai" | "business" | "notifications";
+type Section = "integration" | "google" | "openai" | "business" | "qrcodes";
 
 const sections: { id: Section; label: string; icon: React.ElementType; description: string }[] = [
   { id: "integration",   label: "Integration",         icon: Link2,     description: "Google connection & sync" },
   { id: "google",        label: "Google API Keys",     icon: Globe,     description: "API key & property location" },
   { id: "openai",        label: "OpenAI / AI",         icon: Brain,     description: "AI model & tone configuration" },
   { id: "business",      label: "Operator Profile",    icon: Building2, description: "Property details used by AI" },
-  { id: "notifications", label: "Notifications",       icon: Bell,      description: "Alert preferences" },
+  { id: "qrcodes",       label: "QR Codes",            icon: QrCode,    description: "Review-page QR codes" },
 ];
 
 // ─── Shared field components ──────────────────────────────────────────────────
@@ -150,6 +152,26 @@ function SectionSkeleton() {
   );
 }
 
+// Google Integration, Google API Keys, and Operator Profile are now
+// Super-Admin-managed only — every tenant role can still see the current
+// values, but every input/button inside is disabled via a native
+// <fieldset disabled>, and the backend independently rejects any write to
+// these (see routes/google.ts blockTenantWrite and routes/settings.ts
+// SUPERADMIN_ONLY_SECTIONS) — this is a visual aid, not the real enforcement.
+function ReadOnlyLock({ children }: { children: React.ReactNode }) {
+  return (
+    <fieldset disabled className="space-y-0">
+      <div className="flex items-center gap-2 px-3 py-2 mb-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-lg">
+        <Shield className="w-4 h-4 text-amber-500 flex-shrink-0" />
+        <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Managed by your Super Admin — read only. Contact them to make changes.</span>
+      </div>
+      <div className="opacity-70 pointer-events-none">
+        {children}
+      </div>
+    </fieldset>
+  );
+}
+
 // ─── Section: Integration ─────────────────────────────────────────────────────
 
 interface GoogleStatus {
@@ -208,23 +230,8 @@ function IntegrationSection() {
   const connected = status?.connected ?? false;
   const syncLogs = syncLogsData ?? [];
 
-  const connectMutation = useMutation({
-    mutationFn: () => googleApi.getAuthUrl().then((r) => r.data.data as { url: string }),
-    onSuccess: (data) => {
-      if (data?.url) window.location.href = data.url;
-      else toast.info("Configure your Google OAuth credentials in Google API Keys first.");
-    },
-    onError: () => toast.error("Failed to start OAuth flow. Check your Google API settings."),
-  });
-
-  const disconnectMutation = useMutation({
-    mutationFn: () => googleApi.disconnect(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["google-status"] });
-      toast.info("Google account disconnected", { description: "Your review data is preserved." });
-    },
-    onError: () => toast.error("Failed to disconnect"),
-  });
+  // Connect/disconnect/discover are Super-Admin-managed only (buttons below
+  // render disabled) — no mutations needed for them on the tenant side.
 
   const syncMutation = useMutation({
     mutationFn: () => googleApi.syncReviews(),
@@ -238,29 +245,6 @@ function IntegrationSection() {
       });
     },
     onError: () => toast.error("Sync failed. Check your Google connection."),
-  });
-
-  const discoverMutation = useMutation({
-    mutationFn: () => googleApi.discoverAccount().then((r) => r.data),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["google-status"] });
-      if (res.data?.matchedByPlaceId) {
-        toast.success("Business account configured!", {
-          description: res.message ?? "Account and location auto-detected.",
-        });
-      } else {
-        toast.warning("Connected, but couldn't confirm it's the right listing", {
-          description: `We couldn't match "${res.data?.locationTitle ?? "the detected location"}" to this property's Place ID — your Google account may manage a different business. If reviews look wrong, reconnect using the Google account that manages this exact property's listing.`,
-          duration: 12000,
-        });
-      }
-    },
-    onError: (err: unknown) => {
-      const msg =
-        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
-        "Could not discover account. Make sure your Google account has a Business Profile.";
-      toast.error("Discovery failed", { description: msg });
-    },
   });
 
   const statsItems = [
@@ -286,11 +270,22 @@ function IntegrationSection() {
     },
   ];
 
+  const CONNECTION_LOCKED_TITLE = "Managed by your Super Admin — contact them to make changes.";
+
   return (
     <div className="space-y-6">
       <div>
         <h3 className="text-base font-semibold text-foreground">Google Integration</h3>
         <p className="text-sm text-muted-foreground">Connect and manage your Google Business Profile</p>
+      </div>
+
+      {/* Connecting/disconnecting the account is Super-Admin-managed; syncing
+          reviews below is not — the backend independently enforces this
+          split (see routes/google.ts blockTenantWrite), this banner is just
+          the visible half. */}
+      <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-lg">
+        <Shield className="w-4 h-4 text-amber-500 flex-shrink-0" />
+        <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Connecting or disconnecting your Google account is managed by your Super Admin. Syncing reviews is still available below.</span>
       </div>
 
       {/* Connection card */}
@@ -346,21 +341,21 @@ function IntegrationSection() {
                   {syncMutation.isPending ? "Syncing..." : "Sync Now"}
                 </button>
                 <button
-                  onClick={() => disconnectMutation.mutate()}
-                  disabled={disconnectMutation.isPending}
-                  className="px-3 py-2 border border-red-200 dark:border-red-800 text-red-500 rounded-lg text-xs font-medium hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-60"
+                  disabled
+                  title={CONNECTION_LOCKED_TITLE}
+                  className="px-3 py-2 border border-red-200 dark:border-red-800 text-red-500 rounded-lg text-xs font-medium opacity-50 cursor-not-allowed"
                 >
-                  {disconnectMutation.isPending ? "Disconnecting..." : "Disconnect"}
+                  Disconnect
                 </button>
               </>
             ) : (
               <button
-                onClick={() => connectMutation.mutate()}
-                disabled={connectMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-violet-600 text-white text-sm font-medium rounded-lg hover:opacity-90 transition-opacity shadow-lg shadow-blue-500/20 disabled:opacity-60"
+                disabled
+                title={CONNECTION_LOCKED_TITLE}
+                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-violet-600 text-white text-sm font-medium rounded-lg shadow-lg shadow-blue-500/20 opacity-50 cursor-not-allowed"
               >
-                {connectMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
-                {connectMutation.isPending ? "Connecting..." : "Connect Google Account"}
+                <Link2 className="w-4 h-4" />
+                Connect Google Account
               </button>
             )}
           </div>
@@ -384,12 +379,11 @@ function IntegrationSection() {
             </ol>
           </div>
           <button
-            onClick={() => discoverMutation.mutate()}
-            disabled={discoverMutation.isPending}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-60 flex-shrink-0"
+            disabled
+            title={CONNECTION_LOCKED_TITLE}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 text-white text-xs font-medium rounded-lg opacity-50 cursor-not-allowed flex-shrink-0"
           >
-            {discoverMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            {discoverMutation.isPending ? "Discovering…" : "Discover Account"}
+            <Search className="w-3.5 h-3.5" /> Discover Account
           </button>
         </div>
       )}
@@ -404,12 +398,11 @@ function IntegrationSection() {
             </p>
           </div>
           <button
-            onClick={() => discoverMutation.mutate()}
-            disabled={discoverMutation.isPending}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-xs font-medium rounded-lg hover:bg-muted transition-colors disabled:opacity-60"
+            disabled
+            title={CONNECTION_LOCKED_TITLE}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-xs font-medium rounded-lg opacity-50 cursor-not-allowed"
           >
-            {discoverMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            {discoverMutation.isPending ? "Discovering…" : "Re-discover Account"}
+            <Search className="w-3.5 h-3.5" /> Re-discover Account
           </button>
         </div>
       )}
@@ -629,6 +622,7 @@ function GoogleSettings({ initialData }: { initialData: Record<string, unknown> 
   const isConnected = googleStatus?.connected === true;
 
   return (
+    <ReadOnlyLock>
     <div>
       <div className="flex items-center justify-between mb-2">
         <div>
@@ -678,6 +672,7 @@ function GoogleSettings({ initialData }: { initialData: Record<string, unknown> 
         <SaveButton saving={saveMutation.isPending} saved={saved} onClick={() => saveMutation.mutate(form)} />
       </div>
     </div>
+    </ReadOnlyLock>
   );
 }
 
@@ -965,6 +960,7 @@ function BusinessSettings({ initialData }: { initialData: Record<string, unknown
   const inputCls = "w-full px-3 py-2.5 text-sm bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground/40";
 
   return (
+    <ReadOnlyLock>
     <div>
       <div className="mb-5">
         <h3 className="text-base font-semibold">Operator / Property Profile</h3>
@@ -1200,66 +1196,207 @@ function BusinessSettings({ initialData }: { initialData: Record<string, unknown
         <SaveButton saving={saveMutation.isPending} saved={saved} onClick={handleSave} />
       </div>
     </div>
+    </ReadOnlyLock>
   );
 }
 
-// ─── Section: Notifications ───────────────────────────────────────────────────
 
-function NotificationSettings({ initialData }: { initialData: Record<string, unknown> }) {
-  const queryClient = useQueryClient();
-  const [saved, setSaved] = useState(false);
-  const [form, setForm] = useState({
-    newReviewAlert:      Boolean(initialData.newReviewAlert      ?? true),
-    negativeReviewAlert: Boolean(initialData.negativeReviewAlert ?? true),
-    slackWebhook:        String(initialData.slackWebhook         ?? ""),
-  });
+// ─── Section: QR Codes ─────────────────────────────────────────────────────────
 
-  const toggle = (k: keyof typeof form) => setForm((s) => ({ ...s, [k]: !s[k] }));
+interface ReviewQrCode {
+  id: string;
+  label: string;
+  channel: string;
+  url: string;
+  auto: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
-  const saveMutation = useMutation({
-    mutationFn: (data: Record<string, unknown>) => settingsApi.update("notifications", data),
-    onSuccess: () => {
-      setSaved(true);
-      queryClient.invalidateQueries({ queryKey: ["settings"] });
-      toast.success("Notification preferences saved");
-      setTimeout(() => setSaved(false), 3000);
-    },
-    onError: () => toast.error("Failed to save notification settings"),
-  });
+const QR_CHANNELS: { key: string; label: string }[] = [
+  { key: "google",       label: "Google" },
+  { key: "booking",      label: "Booking.com" },
+  { key: "expedia",      label: "Expedia" },
+  { key: "agoda",        label: "Agoda" },
+  { key: "tripadvisor",  label: "TripAdvisor" },
+  { key: "custom",       label: "Custom" },
+];
 
-  const toggleItems: { key: keyof typeof form; label: string; desc: string }[] = [
-    { key: "newReviewAlert",      label: "New Review Alert",      desc: "In-app alert when a new review is posted" },
-    { key: "negativeReviewAlert", label: "Negative Review Alert", desc: "Immediate alert for 1-2 star reviews" },
-  ];
+function QrCodeCard({ entry, onDelete, deleting }: { entry: ReviewQrCode; onDelete: (id: string) => void; deleting: boolean }) {
+  const [dataUrl, setDataUrl] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL(entry.url, { width: 320, margin: 1 })
+      .then((d) => { if (!cancelled) setDataUrl(d); })
+      .catch(() => { if (!cancelled) setDataUrl(""); });
+    return () => { cancelled = true; };
+  }, [entry.url]);
+
+  const channelLabel = QR_CHANNELS.find((c) => c.key === entry.channel)?.label ?? entry.channel;
+  const fileName = `${entry.label.trim().replace(/\s+/g, "-").toLowerCase() || "review"}-qr.png`;
 
   return (
-    <div>
-      <h3 className="text-base font-semibold mb-1">Notification Preferences</h3>
-      <p className="text-sm text-muted-foreground mb-5">Control how and when you receive review alerts</p>
-
-      <div className="space-y-0">
-        {toggleItems.map(({ key, label, desc }) => (
-          <div key={key} className="flex items-center justify-between py-4 border-b border-border last:border-0">
-            <div>
-              <p className="text-sm font-medium text-foreground">{label}</p>
-              <p className="text-xs text-muted-foreground">{desc}</p>
-            </div>
-            <button onClick={() => toggle(key)} className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${form[key] ? "bg-blue-500" : "bg-muted"}`}>
-              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${form[key] ? "left-6" : "left-1"}`} />
-            </button>
+    <div className="border border-border rounded-xl p-4 flex flex-col items-center gap-3 bg-background">
+      <div className="w-full flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-semibold text-foreground truncate">{entry.label}</p>
+            {entry.auto && (
+              <span title="Auto-generated from your property setup — always kept up to date, can't be edited or deleted" className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                <Shield className="w-2.5 h-2.5" /> Auto
+              </span>
+            )}
           </div>
-        ))}
+          <p className="text-xs text-muted-foreground">{channelLabel}</p>
+        </div>
+        {!entry.auto && (
+          <button
+            onClick={() => onDelete(entry.id)}
+            disabled={deleting}
+            title="Delete"
+            className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-muted-foreground hover:text-red-600 transition disabled:opacity-50 flex-shrink-0"
+          >
+            {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+          </button>
+        )}
       </div>
 
-      <div className="mt-5 space-y-0">
-        <FormField label="Slack Webhook URL" description="Post review alerts to a Slack channel">
-          <input value={form.slackWebhook} onChange={(e) => setForm((s) => ({ ...s, slackWebhook: e.target.value }))} placeholder="https://hooks.slack.com/services/…" className="w-full px-3 py-2.5 text-sm bg-muted/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground/40 font-mono" />
+      {dataUrl ? (
+        <img src={dataUrl} alt={`QR code for ${entry.label}`} className="w-40 h-40 rounded-lg border border-border" />
+      ) : (
+        <div className="w-40 h-40 rounded-lg bg-muted animate-pulse" />
+      )}
+
+      <p className="text-[11px] text-muted-foreground break-all text-center line-clamp-2">{entry.url}</p>
+
+      <div className="flex gap-2 w-full">
+        <a
+          href={dataUrl || undefined}
+          download={fileName}
+          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-border text-xs font-medium hover:bg-muted transition ${!dataUrl ? "pointer-events-none opacity-50" : ""}`}
+        >
+          <Download className="w-3.5 h-3.5" /> Download
+        </a>
+        <button
+          onClick={() => { navigator.clipboard.writeText(entry.url); toast.success("Link copied"); }}
+          className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-border text-xs font-medium hover:bg-muted transition"
+        >
+          <Copy className="w-3.5 h-3.5" /> Copy Link
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QrCodesSettings({ googlePlaceId }: { googlePlaceId: string }) {
+  const queryClient = useQueryClient();
+
+  const { data: codes, isLoading } = useQuery({
+    queryKey: ["review-qr-codes"],
+    queryFn: () => reviewQrApi.list().then((r) => r.data.data as ReviewQrCode[]),
+    staleTime: 30_000,
+  });
+
+  const [label, setLabel]     = useState("");
+  const [channel, setChannel] = useState("google");
+  const [url, setUrl]         = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const suggestedGoogleUrl = googlePlaceId ? `https://search.google.com/local/writereview?placeid=${googlePlaceId}` : "";
+
+  const createMutation = useMutation({
+    mutationFn: () => reviewQrApi.create({ label: label.trim(), channel, url: url.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["review-qr-codes"] });
+      setLabel("");
+      setUrl("");
+      toast.success("QR code saved");
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || "Failed to save — check the URL is valid"),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => reviewQrApi.remove(id),
+    onMutate: (id) => setDeletingId(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["review-qr-codes"] });
+      toast.success("QR code removed");
+    },
+    onError: () => toast.error("Failed to remove"),
+    onSettled: () => setDeletingId(null),
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-base font-semibold mb-1 flex items-center gap-2"><QrCode className="w-4.5 h-4.5" /> Review QR Codes</h3>
+        <p className="text-sm text-muted-foreground">
+          Your Google and TripAdvisor review QR codes are generated automatically from your property setup — nothing to set up here, they never expire, and they can't be edited or removed from this account. Add QR codes for other channels or custom links manually below.
+        </p>
+        {!googlePlaceId && (
+          <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5">
+            No Google Place ID on file yet — once your Super Admin sets one in Google API Keys, the Google review QR code appears here automatically.
+          </p>
+        )}
+      </div>
+
+      <div className="p-4 rounded-xl border border-dashed border-border bg-muted/30 space-y-3">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <FormField label="Label">
+            <input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Front Desk Google Review"
+              className="w-full px-3 py-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </FormField>
+          <FormField label="Channel">
+            <select
+              value={channel}
+              onChange={(e) => {
+                const next = e.target.value;
+                setChannel(next);
+                if (next === "google" && !url && suggestedGoogleUrl) setUrl(suggestedGoogleUrl);
+              }}
+              className="w-full px-3 py-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              {QR_CHANNELS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+          </FormField>
+        </div>
+        <FormField label="Review page URL" description={channel === "google" && suggestedGoogleUrl ? "Auto-filled from your Google Place ID — edit if needed." : "Paste the direct link guests should land on to leave a review."}>
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://…"
+            className="w-full px-3 py-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring font-mono"
+          />
         </FormField>
+        <div className="flex justify-end">
+          <button
+            onClick={() => createMutation.mutate()}
+            disabled={!label.trim() || !url.trim() || createMutation.isPending}
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 transition"
+          >
+            {createMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Add QR Code
+          </button>
+        </div>
       </div>
 
-      <div className="flex justify-end pt-5">
-        <SaveButton saving={saveMutation.isPending} saved={saved} onClick={() => saveMutation.mutate(form)} />
-      </div>
+      {isLoading ? (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-72 rounded-xl bg-muted/30 animate-pulse" />)}
+        </div>
+      ) : !codes || codes.length === 0 ? (
+        <div className="text-center py-10 text-sm text-muted-foreground">No QR codes yet — add your first review link above.</div>
+      ) : (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {codes.map((c) => (
+            <QrCodeCard key={c.id} entry={c} onDelete={(id) => deleteMutation.mutate(id)} deleting={deletingId === c.id} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1280,12 +1417,15 @@ export default function SettingsPage() {
 
   const renderSection = () => {
     if (activeSection === "integration") return <IntegrationSection />;
+    // QR Codes has its own independent data fetch — no need to wait on the
+    // bulk settings query, though it does use `allSettings.google.placeId`
+    // (once loaded) to suggest a Google review link.
+    if (activeSection === "qrcodes") return <QrCodesSettings googlePlaceId={String(allSettings?.google?.placeId ?? "")} />;
     if (isLoading) return <SectionSkeleton />;
     switch (activeSection) {
       case "google":        return <GoogleSettings        initialData={sectionData} />;
       case "openai":        return <OpenAISettings        initialData={sectionData} />;
       case "business":      return <BusinessSettings      initialData={sectionData} />;
-      case "notifications": return <NotificationSettings  initialData={sectionData} />;
       default:              return <IntegrationSection />;
     }
   };

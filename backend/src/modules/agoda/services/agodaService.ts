@@ -112,10 +112,10 @@ export async function syncProperty(
   }
 }
 
-// MOCK ADAPTER: real reply submission isn't wired up yet — see
-// agodaApiClient.ts's submitReply(). The gating logic below (already
-// replied / not eligible) is real and will apply unchanged once a real API
-// call replaces the mock.
+// Agoda's documented feed API is read-only (reviews retrieval only) — there
+// is no reply-submission endpoint, so replies are recorded locally only
+// (same as Expedia's integration). If Agoda later exposes a reply endpoint,
+// only agodaApiClient.ts's submitReply() needs to change.
 export async function postReply(businessId: string, reviewId: string, replyText: string): Promise<{ posted: boolean; message: string }> {
   const review = await reviewRepo.findById(businessId, reviewId);
   if (!review) throw new Error("Review not found.");
@@ -126,10 +126,10 @@ export async function postReply(businessId: string, reviewId: string, replyText:
 
   try {
     const auth = await resolveAuth(businessId, review.hotelId);
-    const result = await apiClient.submitReply(auth, review.reviewId, replyText);
+    await apiClient.submitReply(auth, review.reviewId, replyText);
 
     await reviewRepo.saveReplySuccess(businessId, reviewId, replyText);
-    return { posted: true, message: `Reply recorded (mock status: ${result.status}). Real Agoda submission will replace this once the API is wired up.` };
+    return { posted: true, message: "Reply saved. Agoda's feed API has no reply-submission endpoint, so this is recorded locally only and will not be pushed to Agoda's platform." };
   } catch (err) {
     const message = err instanceof AgodaApiError ? err.message : err instanceof Error ? err.message : String(err);
     return { posted: false, message };

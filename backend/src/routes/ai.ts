@@ -11,7 +11,7 @@ router.use(authenticate, requireTenant);
 
 const generateSchema = z.object({
   reviewId:     z.string().optional(),
-  channel:      z.enum(["google", "booking", "expedia", "agoda", "airbnb", "tripcom", "hostelworld", "hotelbeds", "traveloka"]).default("google"),
+  channel:      z.enum(["google", "booking", "expedia", "agoda", "tripadvisor"]).default("google"),
   reviewText:   z.string().min(1),
   rating:       z.number().min(1).max(5),
   reviewerName: z.string().min(1),
@@ -27,11 +27,7 @@ const REVIEW_FINDERS: Record<string, (id: string, businessId: string) => Promise
   booking:      (id, businessId) => prisma.bookingComReview.findFirst({ where: { id, businessId }, select: { id: true } }),
   expedia:      (id, businessId) => prisma.expediaReview.findFirst({ where: { id, businessId }, select: { id: true } }),
   agoda:        (id, businessId) => prisma.agodaReview.findFirst({ where: { id, businessId }, select: { id: true } }),
-  airbnb:       (id, businessId) => prisma.airbnbReview.findFirst({ where: { id, businessId }, select: { id: true } }),
-  tripcom:      (id, businessId) => prisma.tripComReview.findFirst({ where: { id, businessId }, select: { id: true } }),
-  hostelworld:  (id, businessId) => prisma.hostelworldReview.findFirst({ where: { id, businessId }, select: { id: true } }),
-  hotelbeds:    (id, businessId) => prisma.hotelbedsReview.findFirst({ where: { id, businessId }, select: { id: true } }),
-  traveloka:    (id, businessId) => prisma.travelokaReview.findFirst({ where: { id, businessId }, select: { id: true } }),
+  tripadvisor:  (id, businessId) => prisma.tripAdvisorReview.findFirst({ where: { id, businessId }, select: { id: true } }),
 };
 
 async function reviewBelongsToTenant(channel: string, reviewId: string, businessId: string): Promise<boolean> {
@@ -54,7 +50,7 @@ router.post("/generate-reply", asyncHandler(async (req: AuthRequest, res: Respon
   const { businessName: profileName, context: businessContext } = await AiService.buildBusinessContext(businessId);
   const businessName = parsed.data.businessName || profileName;
 
-  const result = await AiService.generateReply(businessId, { reviewText, rating, reviewerName, tone, businessName, businessContext, instructions });
+  const result = await AiService.generateReply(businessId, { reviewText, rating, reviewerName, tone, businessName, businessContext, instructions, channel });
   const processingTime = (Date.now() - start) / 1000;
 
   if (reviewId) {

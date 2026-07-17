@@ -8,7 +8,7 @@ import { encrypt, encryptCredentials, maskUsername } from "../../modules/booking
 const router = Router();
 router.use(authenticateSuperAdmin);
 
-const SECTIONS = ["general", "security", "google", "bookingcom", "expedia", "ai", "branding", "billing", "maintenance"] as const;
+const SECTIONS = ["general", "security", "google", "bookingcom", "expedia", "agoda", "tripadvisor", "ai", "branding", "billing", "maintenance"] as const;
 
 const DEFAULTS: Record<string, Record<string, unknown>> = {
   general:     { platformName: "eGlobe Reviews", platformUrl: "http://localhost", defaultTheme: "dark", systemVersion: "2.0.0", defaultTimezone: "Asia/Kolkata", defaultCurrency: "INR", defaultLanguage: "en", supportEmail: "", supportPhone: "" },
@@ -27,6 +27,17 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   // platform-wide for every tenant property (see modules/expedia/auth/expediaAuth.ts);
   // there is no per-property override, unlike Booking.com.
   expedia:     { apiKey: "", apiSecret: "", apiSecretEncrypted: "" },
+  // Agoda Datafeeds "getfeed" (feed_id=12) — platform-wide, no per-property
+  // override (a per-property apiBaseUrl override does still exist on
+  // agoda_property_configs for hitting a different environment). Auth is
+  // either apikey OR token+siteId, chosen by authMode — see
+  // modules/agoda/auth/agodaAuth.ts.
+  agoda:       { authMode: "apikey", apiKey: "", apiKeyEncrypted: "", token: "", tokenEncrypted: "", siteId: "", baseUrl: "", languageId: "1" },
+  // TripAdvisor Terra API — GET /locations/{id}/reviews, sent as an
+  // X-API-KEY header. Single Partner API key, platform-wide, no
+  // per-property override, no sandbox/production host split — see
+  // modules/tripadvisor/auth/tripadvisorAuth.ts.
+  tripadvisor: { apiKey: "", apiKeyEncrypted: "", language: "en" },
   ai:          { provider: "openai", model: "gpt-4o-mini", apiKey: "", maxTokens: 500, temperature: 0.7, globalRateLimit: 100 },
   branding:    { logoUrl: "", primaryColor: "#7C3AED", faviconUrl: "", appName: "eGlobe Reviews" },
   billing:     { currency: "USD", taxRate: 18, trialDays: 14, gatewayKey: "" },
@@ -45,7 +56,7 @@ router.get("/", asyncHandler(async (_req: AuthRequest, res: Response) => {
     // (section "google") are shown in full so admins can verify/copy them;
     // other secrets (AI key, payment gateway key, etc.) stay masked.
     const masked = { ...data } as Record<string, unknown>;
-    const secretKeys = ["clientSecret", "apiKey", "gatewayKey", "apiSecret", "apiSecretEncrypted", "password", "credentialsEncrypted", "clientSecretEncrypted", "stripePk", "stripeWebhookSecret"];
+    const secretKeys = ["clientSecret", "apiKey", "gatewayKey", "apiSecret", "apiSecretEncrypted", "password", "credentialsEncrypted", "clientSecretEncrypted", "stripePk", "stripeWebhookSecret", "apiKeyEncrypted", "token", "tokenEncrypted"];
     if (section === "bookingcom" && typeof masked.username === "string") {
       masked.username = maskUsername(masked.username);
     }
@@ -117,6 +128,33 @@ router.put("/:section", asyncHandler(async (req: AuthRequest, res: Response) => 
       sanitised.apiSecretEncrypted = encrypt(apiSecret);
     }
     delete sanitised.apiSecret;
+  }
+
+  // Agoda's apiKey and token are each encrypted on their own — submitting a
+  // new baseUrl/siteId/languageId/authMode alone doesn't require
+  // re-submitting either secret.
+  if (section === "agoda") {
+    const apiKey = sanitised.apiKey as string | undefined;
+    if (apiKey) {
+      sanitised.apiKeyEncrypted = encrypt(apiKey);
+    }
+    delete sanitised.apiKey;
+
+    const token = sanitised.token as string | undefined;
+    if (token) {
+      sanitised.tokenEncrypted = encrypt(token);
+    }
+    delete sanitised.token;
+  }
+
+  // TripAdvisor's apiKey is encrypted on its own — submitting a new
+  // language alone doesn't require re-submitting the key.
+  if (section === "tripadvisor") {
+    const apiKey = sanitised.apiKey as string | undefined;
+    if (apiKey) {
+      sanitised.apiKeyEncrypted = encrypt(apiKey);
+    }
+    delete sanitised.apiKey;
   }
 
   const merged = { ...DEFAULTS[section], ...existingData, ...sanitised };

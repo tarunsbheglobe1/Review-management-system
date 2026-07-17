@@ -3,13 +3,15 @@ import { scoreToStarBucket } from "../modules/bookingcom/utils/mapper";
 import { tokenize } from "../modules/bookingcom/utils/keywordAnalysis";
 
 // Single source of truth for merging review data across every connected
-// channel (Google Business Profile, Booking.com, Expedia today; more OTAs
-// will slot in here the same way) into one comparable shape. Every
-// analytics/dashboard endpoint should read through this instead of querying
-// `review`/`bookingComReview`/`expediaReview` directly — that's how the old
-// analytics.ts silently went Google-only: each endpoint hand-rolled its own query.
+// channel (Google Business Profile, Booking.com, Expedia, Agoda, TripAdvisor)
+// into one comparable shape. Every analytics/dashboard/reporting endpoint
+// should read through this instead of querying `review`/`bookingComReview`/
+// etc. directly — that's how the old analytics.ts silently went Google-only:
+// each endpoint hand-rolled its own query. Keep this list in sync with every
+// review-bearing channel model in schema.prisma — a channel modeled there but
+// missing here is a silent undercount everywhere reports read from this file.
 
-export type Channel = "google" | "booking" | "expedia" | "agoda" | "airbnb" | "tripcom" | "hostelworld" | "hotelbeds" | "traveloka";
+export type Channel = "google" | "booking" | "expedia" | "agoda" | "tripadvisor" | "airbnb";
 export type Sentiment = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
 
 export interface UnifiedReview {
@@ -21,6 +23,8 @@ export interface UnifiedReview {
   sentiment: Sentiment;
   channel: Channel;
   isReplied: boolean;
+  /** When a reply was actually made — null if unreplied. Drives reply-time reporting. */
+  repliedAt: Date | null;
   positiveTokens: string[];
   negativeTokens: string[];
 }
@@ -53,25 +57,64 @@ function normalizeGoogleSentiment(value: string): Sentiment {
   return value === "POSITIVE" || value === "NEGATIVE" ? value : "NEUTRAL";
 }
 
-// Expedia's rating is already on the native 1-5 scale — no conversion, just
-// the same bucket-style classification applied directly to the integer rating.
-function expediaSentiment(rating: number): Sentiment {
+// Expedia/Agoda/TripAdvisor all report a native 1-5 rating with no stored
+// sentiment field — same bucket-style classification applied directly.
+function otaSentiment(rating: number): Sentiment {
   return ratingBucketToSentiment(rating);
 }
 
+// Expedia/Agoda/TripAdvisor/Airbnb are structurally identical (native 1-5
+// rating, single reviewText, flat isReplied/replyText/replyTimestamp, no
+// relation) — one mapper covers all four instead of four near-identical blocks.
+function mapSimpleOtaRow(
+  channel: "expedia" | "agoda" | "tripadvisor" | "airbnb",
+  r: { submittedAt: Date; rating: number; isReplied: boolean; reviewText: string; replyTimestamp: Date | null },
+): UnifiedReview {
+  const sentiment = otaSentiment(r.rating);
+  const bucket = Math.min(5, Math.max(1, r.rating)) as 1 | 2 | 3 | 4 | 5;
+  // These channels don't split review text into positive/negative fields
+  // like Booking.com does — tokenize the single reviewText and attribute it
+  // to whichever bucket the review's own sentiment falls into (neutral
+  // reviews contribute to neither, matching Google's treatment below).
+  const tokens = tokenize(r.reviewText);
+  return {
+    date: r.submittedAt,
+    rating5: r.rating,
+    ratingBucket: bucket,
+    sentiment,
+    channel,
+    isReplied: r.isReplied,
+    repliedAt: r.isReplied ? r.replyTimestamp : null,
+    positiveTokens: sentiment === "POSITIVE" ? tokens : [],
+    negativeTokens: sentiment === "NEGATIVE" ? tokens : [],
+  };
+}
+
 export async function fetchUnifiedReviews(businessId: string, since?: Date): Promise<UnifiedReview[]> {
-  const [googleRows, bookingRows, expediaRows] = await Promise.all([
+  const [googleRows, bookingRows, expediaRows, agodaRows, tripadvisorRows, airbnbRows] = await Promise.all([
     prisma.review.findMany({
       where: { businessId, ...(since ? { publishedAt: { gte: since } } : {}) },
-      select: { publishedAt: true, rating: true, sentiment: true, keywords: true, reply: { select: { id: true } } },
+      select: { publishedAt: true, rating: true, sentiment: true, keywords: true, reply: { select: { id: true, createdAt: true } } },
     }),
     prisma.bookingComReview.findMany({
       where: { businessId, ...(since ? { createdTimestamp: { gte: since } } : {}) },
-      select: { createdTimestamp: true, overallScore: true, isReplied: true, positiveReview: true, negativeReview: true },
+      select: { createdTimestamp: true, overallScore: true, isReplied: true, positiveReview: true, negativeReview: true, replyTimestamp: true },
     }),
     prisma.expediaReview.findMany({
       where: { businessId, ...(since ? { submittedAt: { gte: since } } : {}) },
-      select: { submittedAt: true, rating: true, isReplied: true, reviewText: true },
+      select: { submittedAt: true, rating: true, isReplied: true, reviewText: true, replyTimestamp: true },
+    }),
+    prisma.agodaReview.findMany({
+      where: { businessId, ...(since ? { submittedAt: { gte: since } } : {}) },
+      select: { submittedAt: true, rating: true, isReplied: true, reviewText: true, replyTimestamp: true },
+    }),
+    prisma.tripAdvisorReview.findMany({
+      where: { businessId, ...(since ? { submittedAt: { gte: since } } : {}) },
+      select: { submittedAt: true, rating: true, isReplied: true, reviewText: true, replyTimestamp: true },
+    }),
+    prisma.airbnbReview.findMany({
+      where: { businessId, ...(since ? { submittedAt: { gte: since } } : {}) },
+      select: { submittedAt: true, rating: true, isReplied: true, reviewText: true, replyTimestamp: true },
     }),
   ]);
 
@@ -92,6 +135,7 @@ export async function fetchUnifiedReviews(businessId: string, since?: Date): Pro
       sentiment,
       channel: "google" as const,
       isReplied: !!r.reply,
+      repliedAt: r.reply?.createdAt ?? null,
       positiveTokens: sentiment === "POSITIVE" ? keywords : [],
       negativeTokens: sentiment === "NEGATIVE" ? keywords : [],
     };
@@ -104,31 +148,17 @@ export async function fetchUnifiedReviews(businessId: string, since?: Date): Pro
     sentiment: bookingSentiment(r.overallScore),
     channel: "booking" as const,
     isReplied: r.isReplied,
+    repliedAt: r.isReplied ? r.replyTimestamp : null,
     positiveTokens: tokenize(r.positiveReview),
     negativeTokens: tokenize(r.negativeReview),
   }));
 
-  const expedia: UnifiedReview[] = expediaRows.map((r) => {
-    const sentiment = expediaSentiment(r.rating);
-    const bucket = Math.min(5, Math.max(1, r.rating)) as 1 | 2 | 3 | 4 | 5;
-    // Expedia doesn't split review text into positive/negative fields like
-    // Booking.com does — tokenize the single reviewText and attribute it to
-    // whichever bucket the review's own sentiment falls into (neutral
-    // reviews contribute to neither, matching Google's treatment above).
-    const tokens = tokenize(r.reviewText);
-    return {
-      date: r.submittedAt,
-      rating5: r.rating,
-      ratingBucket: bucket,
-      sentiment,
-      channel: "expedia" as const,
-      isReplied: r.isReplied,
-      positiveTokens: sentiment === "POSITIVE" ? tokens : [],
-      negativeTokens: sentiment === "NEGATIVE" ? tokens : [],
-    };
-  });
+  const expedia = expediaRows.map((r) => mapSimpleOtaRow("expedia", r));
+  const agoda = agodaRows.map((r) => mapSimpleOtaRow("agoda", r));
+  const tripadvisor = tripadvisorRows.map((r) => mapSimpleOtaRow("tripadvisor", r));
+  const airbnb = airbnbRows.map((r) => mapSimpleOtaRow("airbnb", r));
 
-  return [...google, ...booking, ...expedia];
+  return [...google, ...booking, ...expedia, ...agoda, ...tripadvisor, ...airbnb];
 }
 
 export function getDateFilter(period: string): Date {
@@ -154,6 +184,8 @@ export interface ReviewSummaryStats {
   repliedCount: number;
   unrepliedCount: number;
   replyRate: number;
+  /** Average time from review to reply, in hours — null when nothing in this set has both a date and a reply timestamp. */
+  avgReplyTimeHours: number | null;
 }
 
 export function summarizeReviews(rows: UnifiedReview[]): ReviewSummaryStats {
@@ -166,6 +198,15 @@ export function summarizeReviews(rows: UnifiedReview[]): ReviewSummaryStats {
   const averageRating = totalReviews > 0 ? rows.reduce((s, r) => s + r.rating5, 0) / totalReviews : 0;
   const replyRate = totalReviews > 0 ? Math.round((repliedCount / totalReviews) * 1000) / 10 : 0;
 
+  // Only rows with a real repliedAt after the review date count — guards
+  // against bad/backfilled timestamps producing a negative or nonsensical average.
+  const replyDurationsMs = rows
+    .filter((r) => r.repliedAt && r.repliedAt.getTime() >= r.date.getTime())
+    .map((r) => r.repliedAt!.getTime() - r.date.getTime());
+  const avgReplyTimeHours = replyDurationsMs.length > 0
+    ? Math.round((replyDurationsMs.reduce((s, ms) => s + ms, 0) / replyDurationsMs.length / 3_600_000) * 10) / 10
+    : null;
+
   return {
     totalReviews,
     averageRating: Math.round(averageRating * 100) / 100,
@@ -175,13 +216,17 @@ export function summarizeReviews(rows: UnifiedReview[]): ReviewSummaryStats {
     repliedCount,
     unrepliedCount,
     replyRate,
+    avgReplyTimeHours,
   };
 }
 
-export function splitByChannel(rows: UnifiedReview[]): { google: UnifiedReview[]; booking: UnifiedReview[]; expedia: UnifiedReview[] } {
+export function splitByChannel(rows: UnifiedReview[]): Record<Channel, UnifiedReview[]> {
   return {
     google: rows.filter((r) => r.channel === "google"),
     booking: rows.filter((r) => r.channel === "booking"),
     expedia: rows.filter((r) => r.channel === "expedia"),
+    agoda: rows.filter((r) => r.channel === "agoda"),
+    tripadvisor: rows.filter((r) => r.channel === "tripadvisor"),
+    airbnb: rows.filter((r) => r.channel === "airbnb"),
   };
 }

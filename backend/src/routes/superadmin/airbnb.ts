@@ -19,5 +19,6 @@ router.post("/:id/enable", asyncHandler((req: AuthRequest, res: Response) => con
 router.post("/:id/disable", asyncHandler((req: AuthRequest, res: Response) => controller.setEnabled(req, res, false)));
 router.post("/:id/test-connection", asyncHandler(controller.testConnectionHandler));
 router.post("/:id/force-sync", asyncHandler(controller.forceSync));
+router.post("/:id/certification-check", asyncHandler(controller.certificationCheckHandler));
 
 export default router;

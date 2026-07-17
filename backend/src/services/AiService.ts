@@ -13,37 +13,68 @@ interface AiConfig {
   autoReply: boolean;
 }
 
-const TEMPLATES: Record<string, (d: { reviewerName: string; rating: number; businessName: string }) => string> = {
-  professional: ({ reviewerName, rating, businessName }) =>
+// Every tone/channel shares this one table. Replies always open with "Dear
+// Guest," rather than a name — reviewer names are unreliable or absent on
+// several OTAs (e.g. TripAdvisor exposes only an auto-generated Terra
+// username, not a real name), so using a real name on some channels and not
+// others would make replies look inconsistent across platforms.
+const TEMPLATES: Record<string, (d: { rating: number; businessName: string }) => string> = {
+  professional: ({ rating, businessName }) =>
     rating >= 4
-      ? `Dear ${reviewerName},\n\nThank you sincerely for your wonderful review of ${businessName}. We are truly delighted that your experience exceeded your expectations. Your kind words will be shared with our entire team.\n\nWe look forward to welcoming you back very soon.\n\nWarm regards,\nManagement, ${businessName}`
-      : `Dear ${reviewerName},\n\nThank you for sharing your feedback. We sincerely apologize that your experience at ${businessName} did not meet our high standards. We have immediately addressed your concerns with our team.\n\nWe would appreciate the opportunity to make this right — please contact our Guest Relations team.\n\nSincerely,\nManagement, ${businessName}`,
+      ? `Dear Guest,\n\nThank you sincerely for your wonderful review of ${businessName}. We are truly delighted that your experience exceeded your expectations. Your kind words will be shared with our entire team.\n\nWe look forward to welcoming you back very soon.\n\nWarm regards,\nManagement, ${businessName}`
+      : `Dear Guest,\n\nThank you for sharing your feedback. We sincerely apologize that your experience at ${businessName} did not meet our high standards. We have immediately addressed your concerns with our team.\n\nWe would appreciate the opportunity to make this right — please contact our Guest Relations team.\n\nSincerely,\nManagement, ${businessName}`,
 
-  friendly: ({ reviewerName, rating, businessName }) =>
+  friendly: ({ rating, businessName }) =>
     rating >= 4
-      ? `Hi ${reviewerName}!\n\nThank you so much for this amazing review! We're thrilled you had such a fantastic experience at ${businessName}! We'll share your kind words with the whole team!\n\nCan't wait to see you again!\n\nWith love, The ${businessName} Family`
-      : `Hi ${reviewerName}!\n\nWe're really sorry your stay didn't go as it should have. Thank you for letting us know — we've already talked with our team and are making changes right away.\n\nWould you give us another chance? We'd love to make it up to you!`,
+      ? `Dear Guest,\n\nThank you so much for this amazing review! We're thrilled you had such a fantastic experience at ${businessName}! We'll share your kind words with the whole team!\n\nCan't wait to see you again!\n\nWith love, The ${businessName} Family`
+      : `Dear Guest,\n\nWe're really sorry your stay didn't go as it should have. Thank you for letting us know — we've already talked with our team and are making changes right away.\n\nWould you give us another chance? We'd love to make it up to you!`,
 
-  luxury: ({ reviewerName, rating, businessName }) =>
+  luxury: ({ rating, businessName }) =>
     rating >= 4
-      ? `Most Esteemed ${reviewerName},\n\nIt is with the deepest gratitude that we acknowledge your gracious review of ${businessName}. Your discerning recognition of our unwavering commitment to luxury hospitality is the highest honour we could receive.\n\nWe look forward with great anticipation to welcoming you once more.\n\nWith the warmest regards,\n${businessName}`
-      : `Dear Esteemed ${reviewerName},\n\nWe are profoundly sorry that your visit to ${businessName} did not reflect the extraordinary standards of excellence that define our legacy. We respectfully request the privilege of speaking with you personally to restore your faith in our service.\n\nWith sincere apologies,\n${businessName}`,
+      ? `Dear Guest,\n\nIt is with the deepest gratitude that we acknowledge your gracious review of ${businessName}. Your discerning recognition of our unwavering commitment to luxury hospitality is the highest honour we could receive.\n\nWe look forward with great anticipation to welcoming you once more.\n\nWith the warmest regards,\n${businessName}`
+      : `Dear Guest,\n\nWe are profoundly sorry that your visit to ${businessName} did not reflect the extraordinary standards of excellence that define our legacy. We respectfully request the privilege of speaking with you personally to restore your faith in our service.\n\nWith sincere apologies,\n${businessName}`,
 
-  hospitality: ({ reviewerName, rating, businessName }) =>
+  hospitality: ({ rating, businessName }) =>
     rating >= 4
-      ? `Dear ${reviewerName},\n\nThank you from the bottom of our hearts for your lovely review! At ${businessName}, creating memorable experiences is our greatest passion. Knowing we achieved this for you brings immense joy to our entire team.\n\nWe are looking forward to your next visit!\n\nWith warm hospitality,\nThe Team at ${businessName}`
-      : `Dear ${reviewerName},\n\nThank you for your honest feedback. In hospitality, every guest experience is personal and your comfort is our greatest responsibility. We are sorry we fell short and have taken immediate steps to address your concerns.\n\nWith sincere regards,\nThe Team at ${businessName}`,
+      ? `Dear Guest,\n\nThank you from the bottom of our hearts for your lovely review! At ${businessName}, creating memorable experiences is our greatest passion. Knowing we achieved this for you brings immense joy to our entire team.\n\nWe are looking forward to your next visit!\n\nWith warm hospitality,\nThe Team at ${businessName}`
+      : `Dear Guest,\n\nThank you for your honest feedback. In hospitality, every guest experience is personal and your comfort is our greatest responsibility. We are sorry we fell short and have taken immediate steps to address your concerns.\n\nWith sincere regards,\nThe Team at ${businessName}`,
 
-  empathetic: ({ reviewerName, rating, businessName }) =>
+  empathetic: ({ rating, businessName }) =>
     rating >= 4
-      ? `Dear ${reviewerName},\n\nThank you for sharing your experience. Reading your review genuinely moved our team at ${businessName}. We pour our hearts into every guest's stay, and knowing we succeeded for you is incredibly rewarding.\n\nWith heartfelt gratitude,\n${businessName}`
-      : `Dear ${reviewerName},\n\nThank you sincerely for taking the time to share your experience. We understand how disappointing it must have been, and your feelings are completely valid. We have listened carefully and are taking concrete steps to address every point.\n\nWith understanding and care,\n${businessName}`,
+      ? `Dear Guest,\n\nThank you for sharing your experience. Reading your review genuinely moved our team at ${businessName}. We pour our hearts into every guest's stay, and knowing we succeeded for you is incredibly rewarding.\n\nWith heartfelt gratitude,\n${businessName}`
+      : `Dear Guest,\n\nThank you sincerely for taking the time to share your experience. We understand how disappointing it must have been, and your feelings are completely valid. We have listened carefully and are taking concrete steps to address every point.\n\nWith understanding and care,\n${businessName}`,
 
-  formal: ({ reviewerName, rating, businessName }) =>
+  formal: ({ rating, businessName }) =>
     rating >= 4
-      ? `Dear Mr./Ms. ${reviewerName},\n\nWe acknowledge receipt of your review and wish to extend our sincere gratitude for your positive assessment of ${businessName}. Your feedback has been communicated to the relevant departments.\n\nYours faithfully,\nGuest Relations Department\n${businessName}`
-      : `Dear Mr./Ms. ${reviewerName},\n\nWe acknowledge receipt of your review and formally address the concerns raised regarding ${businessName}. We sincerely regret the inconvenience caused and confirm the matters are being investigated with appropriate urgency.\n\nYours sincerely,\nGuest Relations Department\n${businessName}`,
+      ? `Dear Guest,\n\nWe acknowledge receipt of your review and wish to extend our sincere gratitude for your positive assessment of ${businessName}. Your feedback has been communicated to the relevant departments.\n\nYours faithfully,\nGuest Relations Department\n${businessName}`
+      : `Dear Guest,\n\nWe acknowledge receipt of your review and formally address the concerns raised regarding ${businessName}. We sincerely regret the inconvenience caused and confirm the matters are being investigated with appropriate urgency.\n\nYours sincerely,\nGuest Relations Department\n${businessName}`,
 };
+
+// Display name for each OTA/channel used in the AI prompt so the model knows
+// which platform it's replying on — every channel still runs through this
+// exact same function, only the label text differs.
+const CHANNEL_LABELS: Record<Channel, string> = {
+  google:       "Google",
+  booking:      "Booking.com",
+  expedia:      "Expedia",
+  agoda:        "Agoda",
+  tripadvisor:  "TripAdvisor",
+  airbnb:       "Airbnb",
+};
+
+// Safety net for the AI path: templates always start correctly by
+// construction, but a model can still drift, so force "Dear Guest," as the
+// opening line no matter what greeting (if any) it produced.
+function enforceDearGuestOpening(reply: string): string {
+  const trimmed = reply.trim();
+  if (/^dear guest\b/i.test(trimmed)) return trimmed;
+
+  const salutationLine = /^(dear|hi|hello|hey)\b[^\n]*\n+/i;
+  if (salutationLine.test(trimmed)) {
+    return trimmed.replace(salutationLine, "Dear Guest,\n\n");
+  }
+  return `Dear Guest,\n\n${trimmed}`;
+}
 
 export class AiService {
   static async getConfig(businessId: string): Promise<AiConfig> {
@@ -79,9 +110,11 @@ export class AiService {
     businessName: string;
     businessContext?: string;
     instructions?: string;
+    channel?: Channel;
   }): Promise<{ reply: string; model: string; tokensUsed?: number; source: string }> {
     const config = await this.getConfig(businessId);
-    const { reviewText, rating, reviewerName, tone, businessName, businessContext, instructions } = params;
+    const { reviewText, rating, tone, businessName, businessContext, instructions, channel } = params;
+    const channelLabel = CHANNEL_LABELS[channel ?? "google"];
 
     if (config.apiKey && config.apiKey !== "your_openai_api_key" && !config.apiKey.includes("placeholder")) {
       try {
@@ -115,7 +148,12 @@ export class AiService {
         const customInstructions = profileData.aiInstructions ? `\n\nOperator instructions: ${profileData.aiInstructions}` : "";
         const signerLine = profileData.managerName ? `Sign the reply as "${profileData.managerName}, ${profileData.managerTitle || "Management"}".` : "Sign as Management.";
 
-        const systemPrompt = `You are writing a ${tone} reply to a Google review on behalf of ${businessName}.${contextBlock}${customInstructions}\n\nCRITICAL: The business name is "${businessName}". NEVER use placeholder text like "[Your Hotel Name]", "[Business Name]", "[Hotel Name]", "[Property Name]", or any bracketed placeholder in your reply. Always use the exact business name provided.\n\nInstructions: Write a reply to the ${rating}-star review from ${reviewerName}. Be genuine and specific to the review content. Keep it 100-200 words. ${signerLine}${instructions ? ` Additional: ${instructions}` : ""}\n\nReply only with the response text — no preamble, no labels.`;
+        // Same generation function for every OTA — only the platform label
+        // in the prompt changes. The greeting is always forced to "Dear
+        // Guest," (never a name) since reviewer names are unreliable or
+        // outright fake usernames on some channels (e.g. TripAdvisor), and
+        // replies should look identical in style across every channel.
+        const systemPrompt = `You are writing a ${tone} reply to a ${channelLabel} review on behalf of ${businessName}.${contextBlock}${customInstructions}\n\nCRITICAL: The business name is "${businessName}". NEVER use placeholder text like "[Your Hotel Name]", "[Business Name]", "[Hotel Name]", "[Property Name]", or any bracketed placeholder in your reply. Always use the exact business name provided.\n\nCRITICAL: Always begin the reply with the exact greeting "Dear Guest," on its own line. Never use the reviewer's name or username under any circumstances, even if one is mentioned in the review text.\n\nInstructions: Write a reply to the ${rating}-star ${channelLabel} review below. Be genuine and specific to the review content. Keep it 100-200 words. ${signerLine}${instructions ? ` Additional: ${instructions}` : ""}\n\nReply only with the response text — no preamble, no labels.`;
 
         const completion = await client.chat.completions.create({
           model:       config.model,
@@ -127,7 +165,7 @@ export class AiService {
           max_tokens:  config.maxTokens,
         });
 
-        const reply = completion.choices[0]?.message?.content?.trim() || "";
+        const reply = enforceDearGuestOpening(completion.choices[0]?.message?.content?.trim() || "");
         return {
           reply,
           model:      completion.model,
@@ -140,7 +178,7 @@ export class AiService {
     }
 
     return {
-      reply:  (TEMPLATES[tone] || TEMPLATES.professional)({ reviewerName, rating, businessName }),
+      reply:  (TEMPLATES[tone] || TEMPLATES.professional)({ rating, businessName }),
       model:  "template",
       source: "template",
     };
@@ -252,6 +290,7 @@ export class AiService {
         tone:            config.defaultTone,
         businessName,
         businessContext: context,
+        channel,
       });
 
       await prisma.aiReplyHistory.create({

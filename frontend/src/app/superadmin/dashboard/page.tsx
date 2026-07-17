@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
@@ -12,6 +13,17 @@ import Link from "next/link";
 
 const item = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0 } };
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.06 } } };
+
+const RANGES = [
+  { key: "7d",        label: "Last 7 Days" },
+  { key: "15d",       label: "Last 15 Days" },
+  { key: "thisMonth", label: "This Month" },
+  { key: "lastMonth", label: "Last Month" },
+  { key: "thisYear",  label: "This Year" },
+  { key: "lastYear",  label: "Last Year" },
+  { key: "all",       label: "All Time" },
+] as const;
+type RangeKey = typeof RANGES[number]["key"];
 
 function Widget({ title, value, sub, icon: Icon, color, href }: {
   title: string; value: string | number; sub?: string;
@@ -40,9 +52,13 @@ function StatusDot({ healthy }: { healthy: boolean }) {
 }
 
 export default function SuperAdminDashboard() {
+  const [range, setRange] = useState<RangeKey>("7d");
+
+  // queryKey includes `range` so switching the selector triggers a fresh
+  // fetch and the widgets update immediately — no separate "apply" step.
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ["sa-dashboard"],
-    queryFn: async () => (await superAdminApi.getDashboard()).data.data,
+    queryKey: ["sa-dashboard", range],
+    queryFn: async () => (await superAdminApi.getDashboard({ range })).data.data,
     refetchInterval: 30_000,
   });
 
@@ -62,9 +78,20 @@ export default function SuperAdminDashboard() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Platform Dashboard</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Real-time overview of all tenants and platform health</p>
         </div>
-        <button onClick={() => refetch()} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm transition">
-          <RefreshCw className="w-4 h-4" /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <select
+            value={range}
+            onChange={(e) => setRange(e.target.value as RangeKey)}
+            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl text-sm text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            {RANGES.map((r) => (
+              <option key={r.key} value={r.key}>{r.label}</option>
+            ))}
+          </select>
+          <button onClick={() => refetch()} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm transition">
+            <RefreshCw className="w-4 h-4" /> Refresh
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -77,7 +104,7 @@ export default function SuperAdminDashboard() {
           <div>
             <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Tenant Overview</h2>
             <motion.div variants={container} initial="hidden" animate="show" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              <motion.div variants={item}><Widget title="Total Tenants"   value={d?.tenants?.total     ?? 0} icon={Building2}    color="text-violet-400" href="/superadmin/tenants" /></motion.div>
+              <motion.div variants={item}><Widget title="Total Tenants"   value={d?.tenants?.total     ?? 0} sub={`+${d?.tenants?.newInRange ?? 0} ${d?.range?.label ?? ""}`} icon={Building2} color="text-violet-400" href="/superadmin/tenants" /></motion.div>
               <motion.div variants={item}><Widget title="Active"          value={d?.tenants?.active    ?? 0} icon={CheckCircle2}  color="text-green-400"  /></motion.div>
               <motion.div variants={item}><Widget title="On Trial"        value={d?.tenants?.trial     ?? 0} icon={Clock}         color="text-amber-400"  /></motion.div>
               <motion.div variants={item}><Widget title="Suspended"       value={d?.tenants?.suspended ?? 0} icon={XCircle}       color="text-red-400"    /></motion.div>
@@ -85,16 +112,27 @@ export default function SuperAdminDashboard() {
             </motion.div>
           </div>
 
-          {/* Platform Stats */}
+          {/* Platform Stats — value is for the selected range, sub shows the all-time total */}
           <div>
-            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Platform Metrics</h2>
+            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">
+              Platform Metrics <span className="normal-case text-slate-400 dark:text-slate-500">· {d?.range?.label ?? "Last 7 Days"}</span>
+            </h2>
             <motion.div variants={container} initial="hidden" animate="show" className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <motion.div variants={item}><Widget title="Total Users"     value={d?.users?.total            ?? 0} icon={Users}        color="text-blue-400"   href="/superadmin/users" /></motion.div>
               <motion.div variants={item}>
                 <Widget
-                  title="Total Reviews"
-                  value={d?.reviews?.total ?? 0}
-                  sub={`${d?.reviews?.thisMonth ?? 0} this month · Google ${d?.reviews?.channels?.google?.total ?? 0} · Booking.com ${d?.reviews?.channels?.booking?.total ?? 0} · Expedia ${d?.reviews?.channels?.expedia?.total ?? 0}`}
+                  title="New Users"
+                  value={d?.users?.newInRange ?? 0}
+                  sub={`${d?.users?.total ?? 0} total`}
+                  icon={Users}
+                  color="text-blue-400"
+                  href="/superadmin/users"
+                />
+              </motion.div>
+              <motion.div variants={item}>
+                <Widget
+                  title="Reviews"
+                  value={d?.reviews?.inRange ?? 0}
+                  sub={`${d?.reviews?.total ?? 0} total · Google ${d?.reviews?.channels?.google?.inRange ?? 0} · Booking.com ${d?.reviews?.channels?.booking?.inRange ?? 0} · Expedia ${d?.reviews?.channels?.expedia?.inRange ?? 0} · Agoda ${d?.reviews?.channels?.agoda?.inRange ?? 0} · TripAdvisor ${d?.reviews?.channels?.tripadvisor?.inRange ?? 0}`}
                   icon={Star}
                   color="text-yellow-400"
                 />
@@ -102,13 +140,21 @@ export default function SuperAdminDashboard() {
               <motion.div variants={item}>
                 <Widget
                   title="Replies Sent"
-                  value={d?.replies?.total ?? 0}
-                  sub={`Google ${d?.replies?.channels?.google ?? 0} · Booking.com ${d?.replies?.channels?.booking ?? 0} · Expedia ${d?.replies?.channels?.expedia ?? 0}`}
+                  value={d?.replies?.inRange ?? 0}
+                  sub={`${d?.replies?.total ?? 0} total · Google ${d?.replies?.channels?.google?.inRange ?? 0} · Booking.com ${d?.replies?.channels?.booking?.inRange ?? 0} · Expedia ${d?.replies?.channels?.expedia?.inRange ?? 0} · Agoda ${d?.replies?.channels?.agoda?.inRange ?? 0} · TripAdvisor ${d?.replies?.channels?.tripadvisor?.inRange ?? 0}`}
                   icon={Brain}
                   color="text-purple-400"
                 />
               </motion.div>
-              <motion.div variants={item}><Widget title="Total Revenue"   value={`$${(d?.revenue?.total ?? 0).toFixed(2)}`} icon={DollarSign} color="text-emerald-400" /></motion.div>
+              <motion.div variants={item}>
+                <Widget
+                  title="Revenue"
+                  value={`$${(d?.revenue?.inRange ?? 0).toFixed(2)}`}
+                  sub={`$${(d?.revenue?.total ?? 0).toFixed(2)} total`}
+                  icon={DollarSign}
+                  color="text-emerald-400"
+                />
+              </motion.div>
             </motion.div>
           </div>
 

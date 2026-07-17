@@ -5,13 +5,13 @@ import { airbnbSyncQueue } from "../../../lib/queue";
 
 // Ticks every 5 minutes so the shortest per-property "Auto Sync Interval"
 // choice (15 minutes) is honored reasonably closely — same pattern as
-// bookingSyncScheduler.ts/expediaSyncScheduler.ts.
+// agodaSyncScheduler.ts/tripadvisorSyncScheduler.ts.
 const CRON_EXPRESSION = process.env.AIRBNB_SYNC_CRON || "*/5 * * * *";
 
 export const startAirbnbSyncScheduler = (): void => {
   cron.schedule(CRON_EXPRESSION, async () => {
     const allEnabled = await prisma.airbnbPropertyConfig.findMany({
-      where: { apiEnabled: true, autoSyncEnabled: true, reviewSyncEnabled: true, deletedAt: null },
+      where: { apiEnabled: true, autoSyncEnabled: true, deletedAt: null },
       select: { businessId: true, hotelId: true, lastSyncAt: true, syncIntervalMinutes: true },
     });
 

@@ -15,23 +15,30 @@ import {
   Bot,
   ChevronDown,
   Globe2,
+  FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-import { brandingApi } from "@/lib/api";
+import { brandingApi, channelsApi } from "@/lib/api";
 
 interface Branding { appName: string; logoUrl: string; faviconUrl: string; primaryColor: string; }
 
+interface ChannelStatus { google: boolean; booking: boolean; expedia: boolean; agoda: boolean; tripadvisor: boolean; airbnb: boolean; }
+
 // Fixed order: Dashboard, Channels, Automation, Analytics, Settings.
+// `channelKey` maps to /api/channels/status — a channel the Super Admin has
+// deactivated for this tenant is filtered out below, not just greyed out.
 const CHANNEL_ITEMS = [
-  { label: "Google",       href: "/reviews",     icon: Star },
-  { label: "Booking.com",  href: "/ota/booking", icon: Globe2 },
-  { label: "GoIbibo",      comingSoon: true,      icon: Globe2 },
-  { label: "Expedia",      href: "/ota/expedia",  icon: Globe2 },
-  { label: "Agoda",        comingSoon: true,      icon: Globe2 },
+  { label: "Google",       href: "/reviews",         icon: Star,    channelKey: "google" as const },
+  { label: "Booking.com",  href: "/ota/booking",     icon: Globe2,  channelKey: "booking" as const },
+  { label: "Expedia",      href: "/ota/expedia",     icon: Globe2,  channelKey: "expedia" as const },
+  { label: "Agoda",        href: "/ota/agoda",       icon: Globe2,  channelKey: "agoda" as const },
+  { label: "TripAdvisor",  href: "/ota/tripadvisor", icon: Globe2,  channelKey: "tripadvisor" as const },
+  { label: "Airbnb",       href: "/ota/airbnb",      icon: Globe2,  channelKey: "airbnb" as const },
+  { label: "GoIbibo",      comingSoon: true,          icon: Globe2 },
 ];
 
 const navItems = [
@@ -42,6 +49,7 @@ const navItems = [
       { label: "Channels",   href: null,          icon: Globe2, children: CHANNEL_ITEMS },
       { label: "Automation", href: "/automation", icon: Bot },
       { label: "Analytics",  href: "/analytics",  icon: BarChart3 },
+      { label: "Reports",    href: "/reports",    icon: FileText },
       { label: "Settings",   href: "/settings",   icon: Settings },
     ],
   },
@@ -60,6 +68,27 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const [channelsOpen, setChannelsOpen] = useState(
     () => CHANNEL_ITEMS.some(c => "href" in c && c.href && (pathname === c.href || pathname.startsWith(c.href + "/")))
   );
+
+  const { data: channelStatus } = useQuery({
+    queryKey: ["channel-status"],
+    queryFn: async () => (await channelsApi.getStatus()).data.data as ChannelStatus,
+    staleTime: 60_000,
+  });
+
+  // A channel with no status yet (still loading) stays hidden rather than
+  // flashing on then off — fail closed, matching "hidden until confirmed
+  // active" rather than "visible until confirmed disabled".
+  const visibleChannelItems = CHANNEL_ITEMS.filter((c) => {
+    if (!("channelKey" in c) || !c.channelKey) return true; // comingSoon stub, always shown
+    return channelStatus?.[c.channelKey] === true;
+  });
+
+  const navItemsForRender = navItems.map((group) => ({
+    ...group,
+    items: group.items.map((item) =>
+      item.label === "Channels" ? { ...item, children: visibleChannelItems } : item
+    ),
+  }));
 
   const { data: branding } = useQuery({
     queryKey: ["branding"],
@@ -109,7 +138,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-4 px-3 scrollbar-thin space-y-6">
-        {navItems.map((group) => (
+        {navItemsForRender.map((group) => (
           <div key={group.group}>
             <AnimatePresence>
               {!collapsed && (

@@ -46,17 +46,13 @@ export async function listPendingAiReplies(businessId: string): Promise<PendingA
   const bookingIds = idsFor("booking");
   const expediaIds = idsFor("expedia");
 
-  // The 6 mock-adapter OTA channels all share the exact same review shape
-  // (guestName, rating already 1-5, reviewText, submittedAt, isReplied) —
-  // one generic lookup covers all of them instead of 6 near-identical blocks.
-  const SIMPLE_CHANNELS = ["agoda", "airbnb", "tripcom", "hostelworld", "hotelbeds", "traveloka"] as const;
+  // Channels beyond Google/Booking.com/Expedia that share the exact same
+  // review shape (guestName, rating already 1-5, reviewText, submittedAt,
+  // isReplied) — one generic lookup covers all of them.
+  const SIMPLE_CHANNELS = ["agoda", "airbnb"] as const;
   const simpleModels: Record<(typeof SIMPLE_CHANNELS)[number], any> = {
     agoda: prisma.agodaReview,
     airbnb: prisma.airbnbReview,
-    tripcom: prisma.tripComReview,
-    hostelworld: prisma.hostelworldReview,
-    hotelbeds: prisma.hotelbedsReview,
-    traveloka: prisma.travelokaReview,
   };
 
   const [googleReviews, bookingReviews, expediaReviews, ...simpleReviewLists] = await Promise.all([

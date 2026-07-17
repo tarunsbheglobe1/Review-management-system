@@ -1,11 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { AirbnbRawReview } from "../entities/airbnb.entities";
 
-// Mock data already arrives on the 1-5 scale used everywhere else in this
-// product (Google/Booking.com/UnifiedReviewAnalytics). A real integration
-// may need to convert from Airbnb's native rating scale here first —
-// see expedia/utils/mapper.ts's normalizeRating() for the pattern to follow
-// (5pt vs 10pt heuristic) if Airbnb turns out to need one.
 function normalizeRating(rawValue: number): number {
   return Math.min(5, Math.max(1, Math.round(rawValue)));
 }
@@ -22,10 +17,10 @@ export function mapRawReviewToCreateData(
     propertyId,
     reviewId: raw.id,
     guestName: raw.guestName,
-    title: raw.title ?? null,
     reviewText: raw.reviewText,
+    privateFeedback: raw.privateFeedback ?? null,
     rating: normalizeRating(raw.rating),
-    stayDate: raw.stayDate ?? null,
+    isRecommended: raw.isRecommended ?? null,
     isEligibleForResponse: raw.isEligibleForResponse,
     submittedAt: new Date(raw.submittedAt),
     replyText: raw.replyText ?? null,
@@ -39,9 +34,10 @@ export function mapRawReviewToCreateData(
 export function mapRawReviewToUpdateData(raw: AirbnbRawReview): Prisma.AirbnbReviewUncheckedUpdateInput {
   return {
     guestName: raw.guestName,
-    title: raw.title ?? null,
     reviewText: raw.reviewText,
+    privateFeedback: raw.privateFeedback ?? null,
     rating: normalizeRating(raw.rating),
+    isRecommended: raw.isRecommended ?? null,
     isEligibleForResponse: raw.isEligibleForResponse,
     replyText: raw.replyText ?? null,
     replyTimestamp: raw.replyTimestamp ? new Date(raw.replyTimestamp) : null,
@@ -52,11 +48,10 @@ export function mapRawReviewToUpdateData(raw: AirbnbRawReview): Prisma.AirbnbRev
 }
 
 export function hasReviewChanged(
-  existing: { title: string | null; reviewText: string; rating: number; isReplied: boolean; replyText: string | null; isEligibleForResponse: boolean },
+  existing: { reviewText: string; rating: number; isReplied: boolean; replyText: string | null; isEligibleForResponse: boolean },
   raw: AirbnbRawReview,
 ): boolean {
   return (
-    existing.title !== (raw.title ?? null) ||
     existing.reviewText !== raw.reviewText ||
     existing.rating !== normalizeRating(raw.rating) ||
     existing.isEligibleForResponse !== raw.isEligibleForResponse ||

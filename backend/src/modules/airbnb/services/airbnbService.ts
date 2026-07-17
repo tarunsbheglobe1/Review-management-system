@@ -48,7 +48,7 @@ export async function syncProperty(
           created += 1;
 
           // Auto-generate AI reply suggestion in background (fire-and-forget) —
-          // same mechanism Google/Booking.com/Expedia reviews use.
+          // same mechanism Google/Booking.com/Expedia/Agoda reviews use.
           if (review.isEligibleForResponse && !review.isReplied) {
             AiService.autoGenerateForReview(
               businessId,
@@ -112,24 +112,24 @@ export async function syncProperty(
   }
 }
 
-// MOCK ADAPTER: real reply submission isn't wired up yet — see
-// airbnbApiClient.ts's submitReply(). The gating logic below (already
-// replied / not eligible) is real and will apply unchanged once a real API
-// call replaces the mock.
+// Unlike Agoda/TripAdvisor/Expedia, Airbnb's documented API does support a
+// real reply-submission call (PUT listing_reviews/{id} with
+// reviewee_response) — so a reply here is actually pushed to Airbnb, not
+// just recorded locally.
 export async function postReply(businessId: string, reviewId: string, replyText: string): Promise<{ posted: boolean; message: string }> {
   const review = await reviewRepo.findById(businessId, reviewId);
   if (!review) throw new Error("Review not found.");
   if (review.isReplied) throw new Error("A reply has already been recorded for this review.");
   if (!review.isEligibleForResponse) {
-    throw new Error("This review is not eligible for a response.");
+    throw new Error("This review is not eligible for a response — the guest's review must be public.");
   }
 
   try {
     const auth = await resolveAuth(businessId, review.hotelId);
-    const result = await apiClient.submitReply(auth, review.reviewId, replyText);
+    await apiClient.submitReply(auth, review.reviewId, replyText);
 
     await reviewRepo.saveReplySuccess(businessId, reviewId, replyText);
-    return { posted: true, message: `Reply recorded (mock status: ${result.status}). Real Airbnb submission will replace this once the API is wired up.` };
+    return { posted: true, message: "Reply posted to Airbnb." };
   } catch (err) {
     const message = err instanceof AirbnbApiError ? err.message : err instanceof Error ? err.message : String(err);
     return { posted: false, message };

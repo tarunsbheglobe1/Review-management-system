@@ -113,11 +113,23 @@ router.get("/:section", asyncHandler(async (req: AuthRequest, res: Response) => 
   return res.json({ success: true, data: maskSecrets(section, data as Record<string, unknown>) });
 }));
 
+// Google API Keys and Operator Profile are Super-Admin-managed only — tenant
+// users (any role) can view them here but can no longer save changes. This
+// is the real enforcement point; the Settings UI disabling the form is only
+// the visible half of it.
+const SUPERADMIN_ONLY_SECTIONS: Section[] = ["google", "business"];
+
 // PUT /api/settings/:section
 router.put("/:section", asyncHandler(async (req: AuthRequest, res: Response) => {
   const businessId = req.businessId!;
   const section = req.params.section as Section;
   if (!VALID_SECTIONS.includes(section)) return res.status(400).json({ success: false, error: "Invalid section" });
+  if (SUPERADMIN_ONLY_SECTIONS.includes(section)) {
+    return res.status(403).json({
+      success: false,
+      error: `${section === "google" ? "Google API Configuration" : "Operator Profile"} is managed by your Super Admin — contact them to make changes.`,
+    });
+  }
 
   const existing     = await findSetting(businessId, section);
   const existingData = existing ? (JSON.parse(existing.data) as Record<string, unknown>) : {};

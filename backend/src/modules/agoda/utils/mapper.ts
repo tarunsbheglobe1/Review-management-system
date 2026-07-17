@@ -1,11 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { AgodaRawReview } from "../entities/agoda.entities";
 
-// Mock data already arrives on the 1-5 scale used everywhere else in this
-// product (Google/Booking.com/UnifiedReviewAnalytics). A real integration
-// may need to convert from Agoda's native rating scale here first —
-// see expedia/utils/mapper.ts's normalizeRating() for the pattern to follow
-// (5pt vs 10pt heuristic) if Agoda turns out to need one.
+// agodaApiClient.ts already normalizes Agoda's native 1-10 scale down to the
+// 1-5 scale used everywhere else in this product (Google/Booking.com/
+// UnifiedReviewAnalytics) before handing reviews to this mapper. This is a
+// defensive clamp in case a caller ever passes an un-normalized value.
 function normalizeRating(rawValue: number): number {
   return Math.min(5, Math.max(1, Math.round(rawValue)));
 }

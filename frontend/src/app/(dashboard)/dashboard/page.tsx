@@ -26,6 +26,17 @@ const RATING_COLORS = ["#22c55e", "#84cc16", "#eab308", "#f97316", "#ef4444"];
 const item = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0 } };
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.07 } } };
 
+const RANGES = [
+  { key: "7d",        label: "Last 7 Days" },
+  { key: "15d",       label: "Last 15 Days" },
+  { key: "thisMonth", label: "This Month" },
+  { key: "lastMonth", label: "Last Month" },
+  { key: "thisYear",  label: "This Year" },
+  { key: "lastYear",  label: "Last Year" },
+  { key: "all",       label: "All Time" },
+] as const;
+type RangeKey = typeof RANGES[number]["key"];
+
 function EmptyWidget({ icon: Icon, title, sub }: { icon: React.ElementType; title: string; sub: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
@@ -291,10 +302,13 @@ function BarTooltip({ active, payload }: any) {
 export default function DashboardPage() {
   const [drillFilter, setDrillFilter] = useState<DrillFilter | null>(null);
   const [selectedReview, setSelectedReview] = useState<any | null>(null);
+  const [range, setRange] = useState<RangeKey>("7d");
 
+  // queryKey includes `range` so switching the selector triggers a fresh
+  // fetch and the stat cards / rating chart update immediately.
   const { data: summary, isLoading: summaryLoading } = useQuery({
-    queryKey: ["analytics-summary"],
-    queryFn: () => analyticsApi.getSummary().then(r => r.data.data),
+    queryKey: ["analytics-summary", range],
+    queryFn: () => analyticsApi.getSummary({ range }).then(r => r.data.data),
     staleTime: 60_000,
     retry: 1,
   });
@@ -307,8 +321,8 @@ export default function DashboardPage() {
   });
 
   const { data: ratingDist, isLoading: ratingLoading } = useQuery({
-    queryKey: ["analytics-rating-distribution"],
-    queryFn: () => analyticsApi.getRatingDistribution().then(r => r.data.data as any[]),
+    queryKey: ["analytics-rating-distribution", range],
+    queryFn: () => analyticsApi.getRatingDistribution({ range }).then(r => r.data.data as any[]),
     staleTime: 60_000,
     retry: 1,
   });
@@ -320,7 +334,10 @@ export default function DashboardPage() {
     retry: 1,
   });
 
-  const hasData = (summary?.totalReviews ?? 0) > 0;
+  // Lifetime total (not the range-scoped totalReviews) — so a tenant with
+  // real historical reviews but none in, say, the last 7 days still sees
+  // their normal dashboard instead of the "no reviews yet" onboarding banner.
+  const hasData = (summary?.totalReviewsAllTime ?? 0) > 0;
   const recentReviews: any[] = reviewsData?.reviews ?? [];
   const unreplied: number = summary?.unrepliedCount ?? 0;
 
@@ -349,28 +366,30 @@ export default function DashboardPage() {
     setDrillFilter(filter);
   }, []);
 
+  const rangeLabel = RANGES.find((r) => r.key === range)?.label ?? "Last 7 Days";
+
   const statConfigs: Array<{
-    title: string; value: string | number;
+    title: string; value: string | number; description: string;
     icon: LucideIcon; iconColor: string; iconBg: string;
     filter: DrillFilter;
   }> = [
     {
-      title: "Total Reviews", value: summary?.totalReviews ?? 0,
+      title: "Reviews", value: summary?.totalReviews ?? 0, description: rangeLabel,
       icon: MessageSquare, iconColor: "text-blue-500", iconBg: "bg-blue-50 dark:bg-blue-900/20",
       filter: { label: "All Reviews", params: { sortBy: "publishedAt", sortOrder: "desc" }, href: "/reviews" },
     },
     {
-      title: "Average Rating", value: summary?.averageRating ? Number(summary.averageRating).toFixed(1) : "—",
+      title: "Average Rating", value: summary?.averageRating ? Number(summary.averageRating).toFixed(1) : "—", description: rangeLabel,
       icon: Star, iconColor: "text-amber-500", iconBg: "bg-amber-50 dark:bg-amber-900/20",
       filter: { label: "Top Rated Reviews", params: { sortBy: "rating", sortOrder: "desc" }, href: "/reviews" },
     },
     {
-      title: "Positive Reviews", value: summary?.positiveCount ?? 0,
+      title: "Positive Reviews", value: summary?.positiveCount ?? 0, description: rangeLabel,
       icon: ThumbsUp, iconColor: "text-green-500", iconBg: "bg-green-50 dark:bg-green-900/20",
       filter: { label: "Positive Reviews", params: { sentiment: "positive" }, href: "/reviews" },
     },
     {
-      title: "Needs Reply", value: unreplied,
+      title: "Needs Reply", value: unreplied, description: rangeLabel,
       icon: AlertTriangle, iconColor: "text-violet-500", iconBg: "bg-violet-50 dark:bg-violet-900/20",
       filter: { label: "Reviews Awaiting Reply", params: { hasReply: "false" }, href: "/reviews" },
     },
@@ -390,6 +409,17 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {hasData && (
+            <select
+              value={range}
+              onChange={(e) => setRange(e.target.value as RangeKey)}
+              className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs font-medium text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            >
+              {RANGES.map((r) => (
+                <option key={r.key} value={r.key}>{r.label}</option>
+              ))}
+            </select>
+          )}
           {hasData && unreplied > 0 && (
             <Link href="/automation"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 px-3 py-1.5 rounded-full hover:bg-amber-100 dark:hover:bg-amber-900/30 transition">
@@ -445,6 +475,7 @@ export default function DashboardPage() {
               <StatsCard
                 title={card.title}
                 value={card.value}
+                description={card.description}
                 icon={card.icon}
                 iconColor={card.iconColor}
                 iconBg={card.iconBg}
