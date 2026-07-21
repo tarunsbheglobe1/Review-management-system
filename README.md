@@ -1,50 +1,54 @@
 # eGlobe Review Management System
 
-Review management platform built with a static HTML/CSS/JavaScript frontend, an Express.js API, and Microsoft SQL Server 2022.
+Review management platform: a static HTML/CSS/JavaScript frontend served by
+an ASP.NET Core 8 Web API, backed by Microsoft SQL Server 2022 via EF Core.
 
 ## Project structure
 
 ```
-backend/          Express.js and TypeScript API
+backend-dotnet/   ASP.NET Core 8 Web API (C#, MVC controllers, no Razor views)
+                  — serves /api/* and the frontend-static/ files from one
+                  process/port (no CORS needed)
 frontend-static/  Static HTML, CSS, and vanilla JavaScript frontend
-database/         SQL Server schema, migrations, indexes, and seed data
+                  (Bootstrap 5, no build step)
+backend/          Legacy Express.js/TypeScript API — kept on disk for
+                  reference only, no longer used
+database/         Legacy SQL scripts — stale, do not use (see backend-dotnet
+                  EF Core migrations instead)
 ```
 
 ## Prerequisites
 
-- Node.js 18 or later
-- Microsoft SQL Server 2022
-- Redis 7 (required for background queues)
+- .NET 8 SDK
+- Microsoft SQL Server 2022 (local instance or remote)
 
-## Setup
-
-1. Create the `eglobe_reviews` database in SQL Server 2022.
-2. Run the SQL scripts in `database/mssql/` in this order: `001_schema.sql`, `002_indexes_views.sql`, then `003_seed.sql` if you want sample data.
-3. Copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL`, `JWT_SECRET`, `ENCRYPTION_KEY`, and any service credentials.
-4. Install dependencies and generate the Prisma client:
+## Quick start
 
 ```bash
-cd backend
-npm install
-npx prisma generate
+git clone git@github.com:tarunsbheglobe1/Review-management-system.git
+cd Review-management-system
+
+# 1. Local config — copy the example and fill in your own secrets
+cd backend-dotnet/ReviewManagement.Api
+cp appsettings.Development.json.example appsettings.Development.json
+# edit appsettings.Development.json: Jwt:Secret, Jwt:SuperAdminSecret, Encryption:Key
+
+# 2. Point ConnectionStrings:Default (in appsettings.json or your local
+#    appsettings.Development.json) at your SQL Server, then create the schema
+dotnet ef database update
+
+# 3. Run — this serves both the API and the frontend
+dotnet run --urls http://localhost:5080
 ```
 
-5. In separate terminals, start the API and the static frontend:
+Open http://localhost:5080/login.html. The API and frontend share the same
+origin (`http://localhost:5080/api/...`) — see `frontend-static/js/core/config.js`.
 
-```bash
-cd backend
-npm run dev
-```
+On first run in Development, a demo super admin and a demo tenant + owner
+are seeded automatically (see [Test credentials](#test-credentials)).
 
-```bash
-cd frontend-static
-npm install
-npm start
-```
-
-Open http://localhost:8081/login.html. The API runs at http://localhost:4000/api.
-
-The static frontend derives the API address from the browser host and uses port `4000`; see `frontend-static/js/core/config.js`.
+See [SETUP.md](SETUP.md) for detailed step-by-step setup, including SQL
+Server connection troubleshooting.
 
 ## Test credentials
 
@@ -53,13 +57,22 @@ Email:    admin@eglobe.com
 Password: admin123
 ```
 
-Super Admin: http://localhost:8081/superadmin/login.html
+Super Admin console: http://localhost:5080/superadmin/login.html
 
 ```
 Email:    tarun@eglobe.com
 Password: tarun123
 ```
 
-## API documentation
+## What's built
 
-With the API running, Swagger is available at http://localhost:4000/api/docs.
+- **Tenant app**: auth, reviews (Google-only for now), analytics, settings,
+  notifications, teams, businesses, tenant admin panel, AI reply templates,
+  automation queue, branding, properties, review QR codes, channel status.
+- **Super admin console**: dashboard, tenant CRUD (suspend/activate/
+  impersonate/limits/modules), admin account management, audit log, global
+  settings (with AES-256-GCM secret encryption), live Google Places search.
+- **Not yet built**: per-OTA-channel management (Booking.com/Expedia/Agoda/
+  TripAdvisor/Airbnb config + sync), Stripe billing, real AI generation via
+  OpenAI/NVIDIA NIM — these depend on database tables and integrations that
+  don't exist yet.
