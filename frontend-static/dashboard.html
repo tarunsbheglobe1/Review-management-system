@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Dashboard" data-page-desc="Overview of your review performance">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark">
+      <div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div>
+    </aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px">
+      <div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div>
+    </div>
+
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+            <div id="rms-property-switcher" class="d-none ps-3 ms-1 border-start"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <div class="d-none d-md-block me-1">
+              <input type="text" id="rms-search-input" class="form-control form-control-sm" style="width:180px" placeholder="Search reviews...">
+            </div>
+            <button class="btn btn-sm btn-link text-body" id="rms-sync-btn" title="Sync reviews"><i class="bi bi-arrow-clockwise"></i></button>
+            <button class="btn btn-sm btn-link text-body" id="rms-theme-toggle" title="Toggle theme"><i class="bi bi-circle-half"></i></button>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-link text-body position-relative" id="rms-notif-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Notifications">
+                <i class="bi bi-bell"></i>
+                <span class="badge rounded-pill bg-primary position-absolute top-0 end-0 d-none" id="rms-notif-badge" style="font-size:.55rem"></span>
+              </button>
+              <div class="dropdown-menu dropdown-menu-end p-0" style="width:360px">
+                <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+                  <span class="fw-semibold small">Notifications</span>
+                  <button class="btn btn-sm btn-link p-0" id="rms-notif-mark-all">Mark all read</button>
+                </div>
+                <div id="rms-notif-list" style="max-height:360px;overflow:auto"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1200px">
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+            <div>
+              <h2 class="fw-bold mb-0">Dashboard</h2>
+              <p class="text-body-secondary small mb-0" id="dash-subtitle">Click any card, chart, or review to explore and reply</p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <select class="form-select form-select-sm d-none" id="dash-range" style="width:auto">
+                <option value="7d">Last 7 Days</option>
+                <option value="15d">Last 15 Days</option>
+                <option value="thisMonth">This Month</option>
+                <option value="lastMonth">Last Month</option>
+                <option value="thisYear">This Year</option>
+                <option value="lastYear">Last Year</option>
+                <option value="all">All Time</option>
+              </select>
+              <span class="badge rounded-pill text-bg-success-subtle text-success-emphasis d-none" id="dash-live-badge"><i class="bi bi-circle-fill me-1" style="font-size:.5rem"></i>Live data</span>
+              <span class="badge rounded-pill text-bg-warning-subtle text-warning-emphasis" id="dash-nodata-badge"><i class="bi bi-wifi-off me-1"></i>No data yet</span>
+            </div>
+          </div>
+
+          <div class="alert alert-warning border-2 border-dashed d-none" id="dash-setup-banner" role="alert">
+            <div class="d-flex align-items-start gap-3">
+              <i class="bi bi-wifi-off fs-4"></i>
+              <div class="flex-grow-1">
+                <div class="fw-semibold">No reviews in the database yet</div>
+                <div class="small">Add your Google API credentials in <strong>Settings</strong>, then sync via <strong>Integrations</strong>.</div>
+              </div>
+              <div class="d-flex gap-2">
+                <a href="/settings.html" class="btn btn-sm btn-outline-warning">Settings</a>
+                <a href="/integrations.html" class="btn btn-sm btn-warning">Connect Google</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3 mb-4" id="dash-stat-cards"></div>
+
+          <div class="row g-3 mb-4 d-none" id="dash-charts-row">
+            <div class="col-lg-8">
+              <div class="card h-100 shadow-sm">
+                <div class="card-body">
+                  <h3 class="fs-6 fw-semibold mb-0">Review Trend (12 months)</h3>
+                  <p class="text-body-secondary small">Hover data points to see monthly breakdown</p>
+                  <canvas id="dash-trend-chart" height="90"></canvas>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="card h-100 shadow-sm">
+                <div class="card-body">
+                  <h3 class="fs-6 fw-semibold mb-0">Sentiment Split</h3>
+                  <p class="text-body-secondary small">Click a slice or legend to explore</p>
+                  <canvas id="dash-sentiment-chart" height="130"></canvas>
+                  <div class="d-flex justify-content-center gap-3 mt-2 flex-wrap" id="dash-sentiment-legend"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3 mb-4 d-none" id="dash-bottom-row">
+            <div class="col-lg-5">
+              <div class="card h-100 shadow-sm">
+                <div class="card-body">
+                  <h3 class="fs-6 fw-semibold mb-0">Rating Distribution</h3>
+                  <p class="text-body-secondary small">Click any bar to see those reviews</p>
+                  <canvas id="dash-rating-chart" height="140"></canvas>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-7">
+              <div class="card h-100 shadow-sm">
+                <div class="card-body">
+                  <div class="d-flex align-items-center justify-content-between mb-2">
+                    <div>
+                      <h3 class="fs-6 fw-semibold mb-0">Recent Reviews</h3>
+                      <p class="text-body-secondary small mb-0">Click a review to reply or generate AI reply</p>
+                    </div>
+                    <a href="/reviews.html" class="small text-decoration-none">View all <i class="bi bi-arrow-right"></i></a>
+                  </div>
+                  <div id="dash-recent-reviews"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3 d-none" id="dash-steps-row">
+            <div class="col-sm-4">
+              <a href="/settings.html" class="card h-100 text-decoration-none card-hover">
+                <div class="card-body">
+                  <div class="rms-stat-icon bg-primary-subtle mb-2"><i class="bi bi-gear text-primary"></i></div>
+                  <div class="fw-semibold small">1. Add API Keys</div>
+                  <div class="text-body-secondary small">Go to Settings and enter your Google API credentials and optional OpenAI key.</div>
+                </div>
+              </a>
+            </div>
+            <div class="col-sm-4">
+              <a href="/integrations.html" class="card h-100 text-decoration-none card-hover">
+                <div class="card-body">
+                  <div class="rms-stat-icon bg-primary-subtle mb-2"><i class="bi bi-wifi text-primary"></i></div>
+                  <div class="fw-semibold small">2. Connect Google</div>
+                  <div class="text-body-secondary small">Go to Integrations and connect your Google Business Profile via OAuth.</div>
+                </div>
+              </a>
+            </div>
+            <div class="col-sm-4">
+              <a href="/integrations.html" class="card h-100 text-decoration-none card-hover">
+                <div class="card-body">
+                  <div class="rms-stat-icon bg-primary-subtle mb-2"><i class="bi bi-arrow-repeat text-primary"></i></div>
+                  <div class="fw-semibold small">3. Sync Reviews</div>
+                  <div class="text-body-secondary small">Trigger a manual sync — all your Google reviews will be imported.</div>
+                </div>
+              </a>
+            </div>
+          </div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Drill-down offcanvas -->
+  <div class="offcanvas offcanvas-end" tabindex="-1" id="dash-drill-offcanvas" style="width:420px">
+    <div class="offcanvas-header border-bottom">
+      <div>
+        <h5 class="offcanvas-title mb-0" id="dash-drill-title"></h5>
+        <div class="small text-body-secondary" id="dash-drill-subtitle"></div>
+      </div>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body" id="dash-drill-body"></div>
+  </div>
+
+  <!-- Reply / AI modal -->
+  <div class="modal fade" id="dash-reply-modal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div class="d-flex align-items-center gap-2">
+            <div class="avatar-circle" id="dash-modal-avatar"></div>
+            <div>
+              <div class="fw-semibold" id="dash-modal-name"></div>
+              <div class="small d-flex align-items-center gap-2" id="dash-modal-meta"></div>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small" id="dash-modal-text"></p>
+          <div class="alert alert-success py-2 small d-none" id="dash-modal-existing-reply"></div>
+          <label class="form-label small text-body-secondary">AI Reply Tone</label>
+          <div class="d-flex flex-wrap gap-1 mb-2" id="dash-modal-tones"></div>
+          <button class="btn btn-outline-primary btn-sm w-100 mb-3" id="dash-modal-generate">
+            <i class="bi bi-stars me-1"></i><span id="dash-modal-generate-label">Generate AI Reply</span>
+          </button>
+          <textarea class="form-control" id="dash-modal-textarea" rows="4" placeholder="Write your reply here…"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary d-none" id="dash-modal-copy"><i class="bi bi-clipboard"></i></button>
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-primary" id="dash-modal-save"><i class="bi bi-send me-1"></i>Save Reply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script>
+    // Superadmin impersonation lands here with ?impersonate_token=<jwt> since
+    // the static site is a single origin (unlike the Next app, where
+    // superadmin could just write the cookie directly before opening a tab).
+    (function () {
+      const params = new URLSearchParams(location.search);
+      const token = params.get("impersonate_token");
+      if (token) {
+        RMS.auth.tenant.login(token, {});
+        params.delete("impersonate_token");
+        const qs = params.toString();
+        history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
+      }
+    })();
+  </script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/dashboard.js"></script>
+</body>
+</html>

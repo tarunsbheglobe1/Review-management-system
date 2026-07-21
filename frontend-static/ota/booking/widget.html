@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking.com Widget – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Booking.com Review Widget" data-page-desc="Official Booking.com Review Iframe — embeddable on your own website">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px"><div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div></div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1"><button class="btn btn-sm btn-link text-body" id="rms-theme-toggle"><i class="bi bi-circle-half"></i></button></div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:900px">
+          <div class="card"><div class="card-body">
+            <label class="form-label small text-body-secondary">Hotel / Property</label>
+            <select class="form-select mb-3" id="bkw-hotel-select"></select>
+
+            <div id="bkw-loading" class="text-center text-body-secondary small py-5 d-none"><span class="spinner-border spinner-border-sm me-2"></span>Loading widget…</div>
+            <div id="bkw-error" class="alert alert-danger small d-none"></div>
+            <div id="bkw-widget" class="d-none">
+              <div class="d-flex gap-2 mb-3">
+                <input readOnly class="form-control form-control-sm font-monospace" id="bkw-url" style="font-size:.75rem">
+                <button class="btn btn-outline-secondary btn-sm" id="bkw-copy"><i class="bi bi-clipboard"></i></button>
+              </div>
+              <div class="border rounded-3 overflow-hidden bg-body-tertiary">
+                <iframe id="bkw-iframe" title="Booking.com Reviews" class="w-100 border-0" style="height:600px"></iframe>
+              </div>
+            </div>
+          </div></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/ota-booking-widget.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>eGlobe Reviews</title></head>
+<body>
+<script src="/js/core/config.js"></script>
+<script src="/js/core/format.js"></script>
+<script src="/js/core/auth.js"></script>
+<script>
+  location.replace(RMS.auth.tenant.getToken() ? "/dashboard.html" : "/login.html");
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>eGlobe Admin</title></head>
+<body>
+<script src="/js/core/config.js"></script>
+<script src="/js/core/format.js"></script>
+<script src="/js/core/auth.js"></script>
+<script>
+  location.replace(RMS.auth.superadmin.getToken() ? "/superadmin/dashboard.html" : "/superadmin/login.html");
+</script>
+</body>
+</html>

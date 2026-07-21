@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automation – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Automation" data-page-desc="AI reply approval queue and automation rules">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px"><div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div></div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+            <div id="rms-property-switcher" class="d-none ps-3 ms-1 border-start"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <div class="d-none d-md-block me-1"><input type="text" id="rms-search-input" class="form-control form-control-sm" style="width:180px" placeholder="Search reviews..."></div>
+            <button class="btn btn-sm btn-link text-body" id="rms-sync-btn" title="Sync reviews"><i class="bi bi-arrow-clockwise"></i></button>
+            <button class="btn btn-sm btn-link text-body" id="rms-theme-toggle" title="Toggle theme"><i class="bi bi-circle-half"></i></button>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-link text-body position-relative" id="rms-notif-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Notifications">
+                <i class="bi bi-bell"></i><span class="badge rounded-pill bg-primary position-absolute top-0 end-0 d-none" id="rms-notif-badge" style="font-size:.55rem"></span>
+              </button>
+              <div class="dropdown-menu dropdown-menu-end p-0" style="width:360px">
+                <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom"><span class="fw-semibold small">Notifications</span><button class="btn btn-sm btn-link p-0" id="rms-notif-mark-all">Mark all read</button></div>
+                <div id="rms-notif-list" style="max-height:360px;overflow:auto"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1100px">
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+            <div>
+              <h2 class="fw-bold mb-0"><i class="bi bi-robot text-purple me-1"></i>Automation</h2>
+              <p class="text-body-secondary small mb-0">Review AI-generated reply drafts — approve, edit, or reject before posting</p>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" id="auto-refresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+          </div>
+
+          <div class="row g-3 mb-3" id="auto-stat-cards"></div>
+
+          <div class="card mb-3">
+            <button class="btn btn-light w-100 text-start d-flex align-items-center gap-3 p-3" data-bs-toggle="collapse" data-bs-target="#auto-rules-body">
+              <div class="rms-stat-icon" style="background:linear-gradient(135deg,#3b82f6,#7c3aed)"><i class="bi bi-gear text-white"></i></div>
+              <div class="flex-grow-1">
+                <div class="fw-semibold small">Automation Rules</div>
+                <div class="text-body-secondary small">Configure when AI replies are auto-posted vs queued for approval</div>
+              </div>
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="collapse" id="auto-rules-body">
+              <div class="card-body border-top row g-4">
+                <div class="col-sm-6">
+                  <p class="text-uppercase text-body-secondary fw-semibold" style="font-size:.7rem">Auto-Post Rules</p>
+                  <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="auto-post-5"><label class="form-check-label small" for="auto-post-5">Auto-post for 5★ reviews</label></div>
+                  <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="auto-post-4"><label class="form-check-label small" for="auto-post-4">Auto-post for 4★ reviews</label></div>
+                  <label class="form-label small fw-medium">Require approval for reviews rated below</label>
+                  <div class="btn-group w-100 mb-3" id="auto-approval-below" role="group">
+                    <input type="radio" class="btn-check" name="approvalBelow" id="ab-5" value="5"><label class="btn btn-outline-secondary btn-sm" for="ab-5">5★</label>
+                    <input type="radio" class="btn-check" name="approvalBelow" id="ab-4" value="4"><label class="btn btn-outline-secondary btn-sm" for="ab-4">4★</label>
+                    <input type="radio" class="btn-check" name="approvalBelow" id="ab-3" value="3"><label class="btn btn-outline-secondary btn-sm" for="ab-3">3★</label>
+                    <input type="radio" class="btn-check" name="approvalBelow" id="ab-2" value="2"><label class="btn btn-outline-secondary btn-sm" for="ab-2">2★</label>
+                  </div>
+                </div>
+                <div class="col-sm-6">
+                  <p class="text-uppercase text-body-secondary fw-semibold" style="font-size:.7rem">Notification Rules</p>
+                  <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="auto-notify-negative"><label class="form-check-label small" for="auto-notify-negative">Alert on negative reviews (1-2★)</label></div>
+                  <label class="form-label small fw-medium">Post delay after approval</label>
+                  <div class="btn-group w-100" role="group" id="auto-delay">
+                    <input type="radio" class="btn-check" name="delayMinutes" id="dm-0" value="0"><label class="btn btn-outline-secondary btn-sm" for="dm-0">Now</label>
+                    <input type="radio" class="btn-check" name="delayMinutes" id="dm-30" value="30"><label class="btn btn-outline-secondary btn-sm" for="dm-30">30m</label>
+                    <input type="radio" class="btn-check" name="delayMinutes" id="dm-60" value="60"><label class="btn btn-outline-secondary btn-sm" for="dm-60">1h</label>
+                    <input type="radio" class="btn-check" name="delayMinutes" id="dm-240" value="240"><label class="btn btn-outline-secondary btn-sm" for="dm-240">4h</label>
+                  </div>
+                </div>
+                <div class="col-12 text-end"><button class="btn btn-primary" id="auto-save-rules"><span id="auto-save-rules-label">Save Rules</span></button></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2">
+              <h3 class="fs-6 fw-semibold mb-0">Approval Queue</h3>
+              <span class="badge rounded-pill text-bg-warning-subtle text-warning-emphasis d-none" id="auto-queue-count"></span>
+            </div>
+            <div class="btn-group btn-group-sm" id="auto-rating-filter">
+              <button class="btn btn-outline-secondary active" data-rating="all">All</button>
+              <button class="btn btn-outline-secondary" data-rating="5">5★</button>
+              <button class="btn btn-outline-secondary" data-rating="4">4★</button>
+              <button class="btn btn-outline-secondary" data-rating="3">3★</button>
+              <button class="btn btn-outline-secondary" data-rating="2">2★</button>
+              <button class="btn btn-outline-secondary" data-rating="1">1★</button>
+            </div>
+          </div>
+
+          <div id="auto-queue" class="row g-3"></div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Edit modal -->
+  <div class="modal fade" id="auto-edit-modal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header"><div><div class="fw-semibold">Edit AI Reply</div><div class="small text-body-secondary" id="auto-edit-reviewer"></div></div><button class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+          <div class="bg-body-tertiary rounded-3 p-2 mb-3 small text-body-secondary" id="auto-edit-review-text"></div>
+          <textarea class="form-control" id="auto-edit-textarea" rows="7"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-primary" id="auto-edit-save"><span id="auto-edit-save-label">Save &amp; Post</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/automation.js"></script>
+</body>
+</html>

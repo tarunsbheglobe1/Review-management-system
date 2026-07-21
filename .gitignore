@@ -8,10 +8,16 @@ build/
 coverage/
 *.tsbuildinfo
 
+# .NET build output
+bin/
+obj/
+
 # local environment
 .env
 .env.*
 !.env.example
+backend-dotnet/**/appsettings.Development.json
+!backend-dotnet/**/appsettings.Development.json.example
 
 # logs
 logs/

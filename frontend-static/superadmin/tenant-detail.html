@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tenant Detail – Super Admin</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden rms-superadmin" data-shell="superadmin" data-page-title="Tenant Detail" data-page-desc="">
+  <div class="rms-topbar-banner"><i class="bi bi-shield-exclamation me-1"></i>Restricted Admin Area — all actions are logged and monitored</div>
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px"><div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div></div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1"><button class="btn btn-sm btn-link text-body" id="rms-theme-toggle"><i class="bi bi-circle-half"></i></button></div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1200px">
+
+          <div id="std-loading" class="text-center py-5"><span class="spinner-border text-primary"></span></div>
+
+          <div id="std-content" class="d-none">
+            <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-3">
+              <div class="d-flex align-items-center gap-3">
+                <a href="/superadmin/tenants.html" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i></a>
+                <div>
+                  <div class="d-flex align-items-center gap-2"><h3 class="fw-bold mb-0" id="std-name"></h3><span class="badge rounded-pill" id="std-status-badge"></span></div>
+                  <p class="text-body-secondary small mb-0" id="std-email"></p>
+                </div>
+              </div>
+              <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary btn-sm" id="std-impersonate"><i class="bi bi-box-arrow-in-right me-1"></i>Login As</button>
+                <button class="btn btn-outline-secondary btn-sm" id="std-reset-pw"><i class="bi bi-key me-1"></i>Reset PW</button>
+                <button class="btn btn-warning btn-sm" id="std-suspend"><i class="bi bi-pause me-1"></i>Suspend</button>
+                <button class="btn btn-success btn-sm d-none" id="std-activate"><i class="bi bi-play me-1"></i>Activate</button>
+              </div>
+            </div>
+
+            <ul class="nav nav-pills mb-3" id="std-tabs">
+              <li class="nav-item"><button class="nav-link active" data-tab="overview"><i class="bi bi-building me-1"></i>Overview</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="modules"><i class="bi bi-sliders me-1"></i>Modules</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="limits"><i class="bi bi-gear me-1"></i>Limits</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="users"><i class="bi bi-people me-1"></i>Users</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="properties"><i class="bi bi-building me-1"></i>Properties</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="audit"><i class="bi bi-file-text me-1"></i>Audit Log</button></li>
+            </ul>
+
+            <div id="std-tab-overview">
+              <div class="row g-3">
+                <div class="col-lg-6"><div class="card h-100"><div class="card-body">
+                  <p class="fw-semibold small mb-2">Business Details</p>
+                  <div id="std-business-details"></div>
+                  <div class="d-flex align-items-center justify-content-between pt-2 border-top mt-2 small">
+                    <span class="text-body-secondary">Google Place ID</span>
+                    <div class="d-flex align-items-center gap-2"><span class="font-monospace" id="std-placeid"></span><button class="btn btn-sm btn-link p-0" id="std-placeid-edit"><i class="bi bi-pencil"></i> <span id="std-placeid-edit-label"></span></button></div>
+                  </div>
+                </div></div></div>
+                <div class="col-lg-6">
+                  <div class="card mb-3"><div class="card-body"><p class="fw-semibold small mb-2">Subscription</p><div id="std-subscription"></div></div></div>
+                  <div class="card"><div class="card-body"><p class="fw-semibold small mb-2">Timestamps</p><div id="std-timestamps"></div></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="std-tab-modules" class="d-none">
+              <div class="card"><div class="card-body">
+                <p class="fw-semibold small mb-3">Feature Modules</p>
+                <div class="row g-2" id="std-modules-grid"></div>
+              </div></div>
+            </div>
+
+            <div id="std-tab-limits" class="d-none">
+              <div class="card"><div class="card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                  <p class="fw-semibold small mb-0">Resource Limits</p>
+                  <button class="btn btn-primary btn-sm d-none" id="std-save-limits"><i class="bi bi-save me-1"></i>Save Limits</button>
+                </div>
+                <div class="row g-3" id="std-limits-grid"></div>
+              </div></div>
+            </div>
+
+            <div id="std-tab-users" class="d-none">
+              <div class="d-flex justify-content-end mb-2"><button class="btn btn-primary btn-sm" id="std-add-user"><i class="bi bi-plus-lg me-1"></i>Add User</button></div>
+              <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                <thead class="table-light small text-uppercase text-body-secondary"><tr><th>User</th><th>Role</th><th>Status</th><th>Last Login</th><th></th></tr></thead>
+                <tbody id="std-users-tbody"></tbody>
+              </table></div></div>
+            </div>
+
+            <div id="std-tab-properties" class="d-none">
+              <div class="d-flex justify-content-end mb-2"><button class="btn btn-primary btn-sm" id="std-add-property"><i class="bi bi-plus-lg me-1"></i>Add Property</button></div>
+              <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                <thead class="table-light small text-uppercase text-body-secondary"><tr><th>Property</th><th>Type</th><th>Location</th><th></th></tr></thead>
+                <tbody id="std-properties-tbody"></tbody>
+              </table></div></div>
+            </div>
+
+            <div id="std-tab-audit" class="d-none">
+              <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light small text-uppercase text-body-secondary"><tr><th>Action</th><th>Entity</th><th>By</th><th>When</th></tr></thead>
+                <tbody id="std-audit-tbody"></tbody>
+              </table></div></div>
+            </div>
+          </div>
+
+          <div id="std-notfound" class="text-center text-body-secondary py-5 d-none">Tenant not found</div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add/Edit User Modal -->
+  <div class="modal fade" id="std-user-modal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="std-user-modal-title">Add User</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label small">Full Name *</label><input type="text" class="form-control" id="std-user-name"></div>
+      <div class="mb-2"><label class="form-label small">Email *</label><input type="email" class="form-control" id="std-user-email"></div>
+      <div class="mb-2"><label class="form-label small">Role</label><select class="form-select" id="std-user-role"><option>OWNER</option><option>MANAGER</option><option>STAFF</option><option>VIEWER</option></select></div>
+      <div class="mb-2 d-none" id="std-user-password-wrap"><label class="form-label small">Password</label><input type="password" class="form-control" id="std-user-password" placeholder="Leave blank to auto-generate"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="std-user-save"><span id="std-user-save-label">Create User</span></button></div>
+  </div></div></div>
+
+  <!-- Add/Edit Property Modal -->
+  <div class="modal fade" id="std-property-modal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="std-property-modal-title">Add Property</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body row g-2">
+      <div class="col-12"><label class="form-label small">Property Name *</label><input type="text" class="form-control" id="std-prop-name"></div>
+      <div class="col-6"><label class="form-label small">Property Type</label>
+        <select class="form-select" id="std-prop-type"><option value="hotel">Hotel</option><option value="resort">Resort</option><option value="boutique_hotel">Boutique Hotel</option><option value="serviced_apartment">Serviced Apartment</option><option value="guesthouse">Guesthouse</option><option value="hostel">Hostel</option><option value="villa">Villa</option><option value="restaurant">Restaurant</option><option value="cafe">Cafe</option><option value="spa">Spa</option><option value="other">Other</option></select>
+      </div>
+      <div class="col-6"><label class="form-label small">Star Rating</label><select class="form-select" id="std-prop-star"><option value="">Not specified</option><option value="1">1 Star</option><option value="2">2 Star</option><option value="3">3 Star</option><option value="4">4 Star</option><option value="5">5 Star</option></select></div>
+      <div class="col-12"><label class="form-label small">Address</label><input type="text" class="form-control" id="std-prop-address"></div>
+      <div class="col-4"><label class="form-label small">City</label><input type="text" class="form-control" id="std-prop-city"></div>
+      <div class="col-4"><label class="form-label small">State</label><input type="text" class="form-control" id="std-prop-state"></div>
+      <div class="col-4"><label class="form-label small">Country</label><input type="text" class="form-control" id="std-prop-country"></div>
+      <div class="col-4"><label class="form-label small">Phone</label><input type="text" class="form-control" id="std-prop-phone"></div>
+      <div class="col-4"><label class="form-label small">Email</label><input type="text" class="form-control" id="std-prop-email"></div>
+      <div class="col-4"><label class="form-label small">Website</label><input type="text" class="form-control" id="std-prop-website"></div>
+      <div class="col-6"><label class="form-label small">Manager Name</label><input type="text" class="form-control" id="std-prop-managername"></div>
+      <div class="col-6"><label class="form-label small">Manager Title</label><input type="text" class="form-control" id="std-prop-managertitle" placeholder="General Manager"></div>
+      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="std-prop-description" rows="2"></textarea></div>
+      <div class="col-12"><label class="form-label small">Custom AI Instructions</label><textarea class="form-control" id="std-prop-aiinstructions" rows="2"></textarea></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="std-property-save"><span id="std-property-save-label">Create Property</span></button></div>
+  </div></div></div>
+
+  <!-- Password reveal modal -->
+  <div class="modal fade" id="std-pwreveal-modal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="std-pwreveal-title"></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-body-secondary">Share this password with the user. It won't be shown again.</p>
+      <div class="input-group"><input readonly class="form-control font-monospace" id="std-pwreveal-value"><button class="btn btn-outline-secondary" id="std-pwreveal-copy"><i class="bi bi-clipboard"></i></button></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Done</button></div>
+  </div></div></div>
+
+  <!-- Place ID modal -->
+  <div class="modal fade" id="std-placeid-modal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Change Google Place ID</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-body-secondary">Search for the property on Google, or paste a Place ID directly.</p>
+      <div class="position-relative mb-2">
+        <input type="text" class="form-control" id="std-placeid-search" placeholder="Search on Google…">
+        <div class="list-group position-absolute w-100 shadow d-none" id="std-placeid-results" style="z-index:1060;max-height:220px;overflow:auto"></div>
+      </div>
+      <div class="text-center text-body-secondary small my-2">or paste Place ID manually</div>
+      <div class="input-group"><input type="text" class="form-control font-monospace" id="std-placeid-manual" placeholder="ChIJ..."><button class="btn btn-primary" id="std-placeid-save">Save</button></div>
+    </div>
+  </div></div></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/sa-tenant-detail.js"></script>
+</body>
+</html>

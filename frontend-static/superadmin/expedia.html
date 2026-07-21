@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expedia Console – Super Admin</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden rms-superadmin" data-shell="superadmin" data-page-title="Expedia Integration Console" data-page-desc="Every tenant's connections, properties, and reviews">
+  <div class="rms-topbar-banner"><i class="bi bi-shield-exclamation me-1"></i>Restricted Admin Area — all actions are logged and monitored</div>
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px"><div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div></div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1"><button class="btn btn-sm btn-link text-body" id="rms-theme-toggle"><i class="bi bi-circle-half"></i></button></div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1300px">
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+            <div><h2 class="fw-bold mb-0"><i class="bi bi-globe2 me-1"></i>Expedia Integration Console</h2><p class="text-body-secondary small mb-0">Every tenant's connections, properties, and reviews — full cross-tenant visibility</p></div>
+            <button class="btn btn-danger btn-sm" id="lc-add-property"><i class="bi bi-plus-lg me-1"></i>Add Property</button>
+          </div>
+
+          <ul class="nav nav-tabs mb-3" id="lc-tabs">
+            <li class="nav-item"><button class="nav-link active" data-tab="connections"><i class="bi bi-globe2 me-1"></i>Connections</button></li>
+            <li class="nav-item"><button class="nav-link" data-tab="properties"><i class="bi bi-building me-1"></i>Properties</button></li>
+            <li class="nav-item"><button class="nav-link" data-tab="reviews"><i class="bi bi-star me-1"></i>Reviews</button></li>
+          </ul>
+
+          <div id="lc-tab-connections">
+            <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light text-uppercase text-body-secondary"><tr><th>Tenant</th><th>Property ID</th><th>Status</th><th>Reviews</th><th>Failed Syncs</th><th>Last Sync</th><th>Actions</th></tr></thead>
+              <tbody id="lc-connections-tbody"></tbody>
+            </table></div></div>
+          </div>
+
+          <div id="lc-tab-properties" class="d-none">
+            <div class="position-relative mb-2" style="max-width:320px">
+              <i class="bi bi-search position-absolute text-body-secondary" style="left:.75rem;top:.6rem"></i>
+              <input type="text" class="form-control ps-4" id="lc-properties-search" placeholder="Search property or tenant…">
+            </div>
+            <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light text-uppercase text-body-secondary"><tr><th>Property</th><th>Tenant</th><th>Location</th><th>Status</th><th>Reviews</th></tr></thead>
+              <tbody id="lc-properties-tbody"></tbody>
+            </table></div></div>
+          </div>
+
+          <div id="lc-tab-reviews" class="d-none">
+            <div class="position-relative mb-2" style="max-width:320px">
+              <i class="bi bi-search position-absolute text-body-secondary" style="left:.75rem;top:.6rem"></i>
+              <input type="text" class="form-control ps-4" id="lc-reviews-search" placeholder="Search guest name or headline…">
+            </div>
+            <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light text-uppercase text-body-secondary"><tr><th>Date</th><th>Tenant</th><th>Guest</th><th>Headline</th><th>Score</th><th>Reply</th></tr></thead>
+              <tbody id="lc-reviews-tbody"></tbody>
+            </table></div>
+            <div class="card-footer d-flex align-items-center justify-content-between d-none" id="lc-reviews-pagination-wrap">
+              <span class="small text-body-secondary" id="lc-reviews-page-info"></span>
+              <div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="lc-reviews-page-prev"><i class="bi bi-chevron-left"></i></button><button class="btn btn-outline-secondary" id="lc-reviews-page-next"><i class="bi bi-chevron-right"></i></button></div>
+            </div></div>
+          </div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script>
+    window.LEGACY_CHANNEL_CONFIG = { apiModule: "superAdminExpediaApi", label: "Expedia", hasCredentials: false, hasFullSync: false, hasResetCredentials: false };
+  </script>
+  <script src="/js/pages/sa-legacy-channel.js"></script>
+</body>
+</html>

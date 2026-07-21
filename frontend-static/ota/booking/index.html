@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking.com – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Booking.com" data-page-desc="Guest review performance across your Booking.com-connected hotels">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px">
+      <div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div>
+    </div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <button class="btn btn-sm btn-link text-body" id="rms-theme-toggle" title="Toggle theme"><i class="bi bi-circle-half"></i></button>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-link text-body position-relative" id="rms-notif-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Notifications">
+                <i class="bi bi-bell"></i><span class="badge rounded-pill bg-primary position-absolute top-0 end-0 d-none" id="rms-notif-badge" style="font-size:.55rem"></span>
+              </button>
+              <div class="dropdown-menu dropdown-menu-end p-0" style="width:360px">
+                <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom"><span class="fw-semibold small">Notifications</span><button class="btn btn-sm btn-link p-0" id="rms-notif-mark-all">Mark all read</button></div>
+                <div id="rms-notif-list" style="max-height:360px;overflow:auto"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1200px">
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+            <div>
+              <h2 class="fw-bold mb-0"><i class="bi bi-globe2 text-primary me-1"></i>Booking.com Reviews</h2>
+              <p class="text-body-secondary small mb-0">Guest review performance across your Booking.com-connected hotels</p>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <select class="form-select form-select-sm" id="bk-hotel-select" style="width:auto"><option value="">All hotels</option></select>
+              <a href="/ota/booking/reviews.html" class="btn btn-outline-secondary btn-sm"><i class="bi bi-list-check me-1"></i>Reviews</a>
+              <a href="/ota/booking/widget.html" class="btn btn-outline-secondary btn-sm"><i class="bi bi-display me-1"></i>Widget</a>
+              <a href="/ota/booking/settings.html" class="btn btn-outline-secondary btn-sm"><i class="bi bi-gear me-1"></i>Settings</a>
+              <div class="btn-group">
+                <button class="btn btn-primary btn-sm" id="bk-sync-latest"><i class="bi bi-arrow-clockwise me-1"></i>Sync Latest</button>
+                <button class="btn btn-primary btn-sm dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"></button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  <li><a class="dropdown-item" href="#" id="bk-sync-latest-2"><strong>Sync Latest</strong><div class="small text-body-secondary">Only reviews newer than the last sync</div></a></li>
+                  <li><a class="dropdown-item" href="#" id="bk-sync-all"><strong>Sync All Reviews</strong><div class="small text-body-secondary">Re-fetch the complete review history</div></a></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div id="bk-sync-progress"></div>
+
+          <div id="bk-content">
+            <div class="row g-3 mb-3" id="bk-stat-cards"></div>
+            <div class="card mb-3 d-none" id="bk-category-scores-card">
+              <div class="card-body">
+                <p class="fw-semibold small mb-2">Property Score Breakdown</p>
+                <div class="row g-2 text-center" id="bk-category-scores"></div>
+              </div>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Reviews by Star Bucket</p><canvas id="bk-star-chart" height="180"></canvas></div></div>
+              </div>
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Average Score Trend (30 days)</p><canvas id="bk-trend-chart" height="180"></canvas></div></div>
+              </div>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Guest Country Distribution</p><canvas id="bk-country-chart" height="200"></canvas></div></div>
+              </div>
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Guest Language Distribution</p><canvas id="bk-language-chart" height="200"></canvas></div></div>
+              </div>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Top Complaints</p><div id="bk-complaints"></div></div></div>
+              </div>
+              <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body"><p class="fw-semibold small mb-2">Top Positive Keywords</p><div id="bk-compliments"></div></div></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-body">
+                <p class="fw-semibold small mb-2">Recent Reviews</p>
+                <div id="bk-recent-reviews"></div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/booking-shared.js"></script>
+  <script src="/js/pages/ota-booking-dashboard.js"></script>
+</body>
+</html>

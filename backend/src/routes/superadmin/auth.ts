@@ -29,13 +29,13 @@ router.post("/login", asyncHandler(async (req: Request, res: Response) => {
 
   if (!admin || !admin.isActive) {
     logger.warn("SA login failed", { email, ip: req.ip });
-    return res.status(401).json({ success: false, error: "Invalid credentials" });
+    return res.status(401).json({ success: false, error: "Incorrect email or password. Please try again." });
   }
 
   const valid = await bcrypt.compare(password, admin.password);
   if (!valid) {
     logger.warn("SA login bad password", { email, ip: req.ip });
-    return res.status(401).json({ success: false, error: "Invalid credentials" });
+    return res.status(401).json({ success: false, error: "Incorrect email or password. Please try again." });
   }
 
   await prisma.superAdmin.update({ where: { id: admin.id }, data: { lastLogin: new Date() } });

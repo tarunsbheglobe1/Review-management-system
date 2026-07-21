@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reviews – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Reviews" data-page-desc="Manage and respond to all reviews">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark">
+      <div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div>
+    </aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px">
+      <div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div>
+    </div>
+
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+            <div id="rms-property-switcher" class="d-none ps-3 ms-1 border-start"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <div class="d-none d-md-block me-1">
+              <input type="text" id="rms-search-input" class="form-control form-control-sm" style="width:180px" placeholder="Search reviews...">
+            </div>
+            <button class="btn btn-sm btn-link text-body" id="rms-sync-btn" title="Sync reviews"><i class="bi bi-arrow-clockwise"></i></button>
+            <button class="btn btn-sm btn-link text-body" id="rms-theme-toggle" title="Toggle theme"><i class="bi bi-circle-half"></i></button>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-link text-body position-relative" id="rms-notif-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Notifications">
+                <i class="bi bi-bell"></i>
+                <span class="badge rounded-pill bg-primary position-absolute top-0 end-0 d-none" id="rms-notif-badge" style="font-size:.55rem"></span>
+              </button>
+              <div class="dropdown-menu dropdown-menu-end p-0" style="width:360px">
+                <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+                  <span class="fw-semibold small">Notifications</span>
+                  <button class="btn btn-sm btn-link p-0" id="rms-notif-mark-all">Mark all read</button>
+                </div>
+                <div id="rms-notif-list" style="max-height:360px;overflow:auto"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1200px">
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+            <div>
+              <h2 class="fw-bold mb-0"><i class="bi bi-star text-warning me-1"></i>Reviews</h2>
+              <p class="text-body-secondary small mb-0" id="rev-subtitle">Loading…</p>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-outline-secondary btn-sm" id="rev-export"><i class="bi bi-download me-1"></i>Export CSV</button>
+              <button class="btn btn-primary btn-sm" id="rev-sync"><i class="bi bi-arrow-clockwise me-1"></i><span id="rev-sync-label">Sync Reviews</span></button>
+            </div>
+          </div>
+
+          <div class="d-flex flex-column flex-sm-row gap-2 mb-2">
+            <div class="position-relative flex-grow-1">
+              <i class="bi bi-search position-absolute text-body-secondary" style="left:.75rem;top:.6rem"></i>
+              <input type="text" class="form-control ps-4" id="rev-search" placeholder="Search reviewer name or review text…">
+            </div>
+            <button class="btn btn-outline-secondary position-relative" id="rev-toggle-filters"><i class="bi bi-funnel me-1"></i>Filters</button>
+          </div>
+
+          <div class="card bg-body-tertiary mb-3 d-none" id="rev-filters-panel">
+            <div class="card-body row g-3">
+              <div class="col-sm-3">
+                <label class="form-label small text-body-secondary">Rating</label>
+                <select class="form-select form-select-sm" id="rev-filter-rating">
+                  <option value="all">All ratings</option>
+                  <option value="5">5 Stars</option><option value="4">4 Stars</option><option value="3">3 Stars</option>
+                  <option value="2">2 Stars</option><option value="1">1 Star</option>
+                </select>
+              </div>
+              <div class="col-sm-3">
+                <label class="form-label small text-body-secondary">Sentiment</label>
+                <select class="form-select form-select-sm" id="rev-filter-sentiment">
+                  <option value="all">All sentiments</option>
+                  <option value="positive">Positive</option><option value="negative">Negative</option><option value="neutral">Neutral</option>
+                </select>
+              </div>
+              <div class="col-sm-3">
+                <label class="form-label small text-body-secondary">Reply Status</label>
+                <select class="form-select form-select-sm" id="rev-filter-hasreply">
+                  <option value="">All</option><option value="true">Has Reply</option><option value="false">No Reply</option>
+                </select>
+              </div>
+              <div class="col-sm-3">
+                <label class="form-label small text-body-secondary">Sort By</label>
+                <div class="d-flex gap-1">
+                  <select class="form-select form-select-sm" id="rev-filter-sortby">
+                    <option value="publishedAt">Date</option><option value="rating">Rating</option>
+                  </select>
+                  <button class="btn btn-outline-secondary btn-sm" id="rev-filter-sortorder" title="Toggle order">↓</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="rev-grid" class="row g-3"></div>
+
+          <div class="d-flex align-items-center justify-content-between mt-3 d-none" id="rev-pagination-wrap">
+            <p class="text-body-secondary small mb-0" id="rev-pagination-info"></p>
+            <div class="btn-group" id="rev-pagination-buttons"></div>
+          </div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Review detail / reply modal -->
+  <div class="modal fade" id="rev-modal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div class="d-flex align-items-center gap-2">
+            <div class="avatar-circle" id="rev-modal-avatar"></div>
+            <div>
+              <div class="fw-semibold" id="rev-modal-name"></div>
+              <div class="small d-flex align-items-center gap-2" id="rev-modal-meta"></div>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small" id="rev-modal-text"></p>
+          <div class="alert alert-success py-2 small d-none" id="rev-modal-existing-reply"></div>
+          <label class="form-label small text-body-secondary">AI Reply Tone</label>
+          <div class="d-flex flex-wrap gap-1 mb-2" id="rev-modal-tones"></div>
+          <button class="btn btn-outline-primary btn-sm w-100 mb-3" id="rev-modal-generate">
+            <i class="bi bi-stars me-1"></i><span id="rev-modal-generate-label">Generate AI Reply</span>
+          </button>
+          <div class="alert alert-primary py-2 small d-none d-flex align-items-center gap-2" id="rev-modal-ai-banner">
+            <i class="bi bi-stars"></i><span class="flex-grow-1">Auto-generated AI suggestion — review and edit before saving</span>
+            <button class="btn-close" id="rev-modal-ai-banner-dismiss"></button>
+          </div>
+          <textarea class="form-control" id="rev-modal-textarea" rows="5" placeholder="Write your reply here, or click Generate AI Reply…"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary d-none" id="rev-modal-copy" title="Copy"><i class="bi bi-clipboard"></i></button>
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-primary" id="rev-modal-save"><i class="bi bi-send me-1"></i>Save Reply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/reviews.js"></script>
+</body>
+</html>

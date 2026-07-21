@@ -1,0 +1,12 @@
+{
+  "name": "frontend-static",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static HTML/CSS/vanilla JS + Bootstrap 5 port of frontend/ — no build step.",
+  "scripts": {
+    "start": "node serve.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

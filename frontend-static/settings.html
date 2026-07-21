@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings – eGlobe Reviews</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body class="rms-hidden" data-shell="tenant" data-page-title="Settings" data-page-desc="Configure your integrations, API keys, and account preferences">
+  <div class="d-flex">
+    <aside class="rms-sidebar d-none d-lg-flex flex-column text-bg-dark"><div class="d-flex flex-column h-100" id="rms-sidebar-inner"></div></aside>
+    <div class="offcanvas offcanvas-start text-bg-dark rms-sidebar" tabindex="-1" id="rms-mobile-offcanvas" style="width:240px"><div class="d-flex flex-column h-100" id="rms-sidebar-inner-mobile"></div></div>
+    <div class="flex-grow-1 min-w-0 d-flex flex-column" style="min-height:100vh">
+      <header class="rms-topbar">
+        <div class="d-flex align-items-center justify-content-between px-3 px-lg-4" style="height:64px">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-sm btn-link text-body d-lg-none" id="rms-mobile-menu-btn"><i class="bi bi-list fs-4"></i></button>
+            <div id="rms-navbar-title"></div>
+          </div>
+          <div class="d-flex align-items-center gap-1"><button class="btn btn-sm btn-link text-body" id="rms-theme-toggle"><i class="bi bi-circle-half"></i></button></div>
+        </div>
+      </header>
+      <main class="flex-grow-1 p-3 p-lg-4">
+        <div class="mx-auto" style="max-width:1200px">
+
+          <h2 class="fw-bold mb-1">Settings</h2>
+          <p class="text-body-secondary small mb-2">Configure your integrations, API keys, and account preferences</p>
+          <span class="badge text-bg-success-subtle text-success-emphasis mb-3"><i class="bi bi-shield-check me-1"></i>All API keys are encrypted at rest in SQL Server</span>
+
+          <div class="row g-4">
+            <div class="col-lg-3">
+              <div class="list-group" id="set-nav">
+                <button class="list-group-item list-group-item-action active" data-section="integration"><i class="bi bi-link-45deg me-2"></i>Integration<div class="small text-body-secondary">Google connection &amp; sync</div></button>
+                <button class="list-group-item list-group-item-action" data-section="google"><i class="bi bi-globe me-2"></i>Google API Keys<div class="small text-body-secondary">API key &amp; property location</div></button>
+                <button class="list-group-item list-group-item-action" data-section="openai"><i class="bi bi-cpu me-2"></i>OpenAI / AI<div class="small text-body-secondary">AI model &amp; tone configuration</div></button>
+                <button class="list-group-item list-group-item-action" data-section="business"><i class="bi bi-building me-2"></i>Operator Profile<div class="small text-body-secondary">Property details used by AI</div></button>
+                <button class="list-group-item list-group-item-action" data-section="qrcodes"><i class="bi bi-qr-code me-2"></i>QR Codes<div class="small text-body-secondary">Review-page QR codes</div></button>
+              </div>
+            </div>
+
+            <div class="col-lg-9">
+              <div class="card"><div class="card-body" id="set-content">
+
+                <!-- Integration -->
+                <div id="set-integration">
+                  <h5 class="fw-semibold">Google Integration</h5>
+                  <p class="text-body-secondary small">Connect and manage your Google Business Profile</p>
+                  <div class="alert alert-warning d-flex align-items-center gap-2 py-2 small"><i class="bi bi-shield"></i>Connecting or disconnecting your Google account is managed by your Super Admin. Syncing reviews is still available below.</div>
+
+                  <div class="card mb-3" id="set-conn-card"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                      <div class="fs-3" id="set-conn-emoji">🔌</div>
+                      <div>
+                        <div class="d-flex align-items-center gap-2"><span class="fw-bold small">Google Business Profile</span><span class="badge rounded-pill" id="set-conn-badge"></span></div>
+                        <div class="text-body-secondary small" id="set-conn-detail"></div>
+                      </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button class="btn btn-outline-secondary btn-sm d-none" id="set-sync-now"><i class="bi bi-arrow-clockwise me-1"></i><span id="set-sync-now-label">Sync Now</span></button>
+                      <button class="btn btn-outline-danger btn-sm" disabled title="Managed by your Super Admin">Disconnect</button>
+                    </div>
+                  </div></div>
+
+                  <div class="row g-2 mb-3 d-none" id="set-stats-row"></div>
+
+                  <div class="row g-3 mb-3">
+                    <div class="col-md-6"><div class="card h-100"><div class="card-body">
+                      <p class="fw-semibold small mb-3"><i class="bi bi-gear me-1"></i>Auto Sync</p>
+                      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="set-autosync" disabled><label class="form-check-label small" for="set-autosync">Automatic Sync</label></div>
+                      <div class="btn-group w-100" id="set-sync-interval">
+                        <button class="btn btn-outline-secondary btn-sm" data-interval="15min" disabled>Every 15 min</button>
+                        <button class="btn btn-outline-secondary btn-sm" data-interval="hourly" disabled>Every Hour</button>
+                        <button class="btn btn-outline-secondary btn-sm" data-interval="daily" disabled>Daily</button>
+                      </div>
+                    </div></div></div>
+                    <div class="col-md-6"><div class="card h-100"><div class="card-body">
+                      <p class="fw-semibold small mb-3"><i class="bi bi-shield-check text-success me-1"></i>Security &amp; Permissions</p>
+                      <div id="set-security-list" class="small"></div>
+                    </div></div></div>
+                  </div>
+
+                  <div class="card"><div class="card-body">
+                    <p class="fw-semibold small mb-2">Sync History</p>
+                    <div class="table-responsive"><table class="table table-sm mb-0">
+                      <thead class="small text-uppercase text-body-secondary"><tr><th>Status</th><th>Reviews Synced</th><th>New</th><th>Time</th><th>Duration</th></tr></thead>
+                      <tbody id="set-synclog-tbody"></tbody>
+                    </table></div>
+                  </div></div>
+                </div>
+
+                <!-- Google API Keys -->
+                <div id="set-google" class="d-none">
+                  <fieldset disabled>
+                  <div class="alert alert-warning py-2 small"><i class="bi bi-shield me-1"></i>Managed by your Super Admin — read only. Contact them to make changes.</div>
+                  <h5 class="fw-semibold d-flex align-items-center justify-content-between">Google API Configuration <span class="badge rounded-pill" id="set-google-conn-badge"></span></h5>
+                  <p class="text-body-secondary small">API keys and OAuth credentials for Google Business Profile</p>
+                  <div class="mb-3">
+                    <label class="form-label small text-body-secondary">Place ID <span class="small">(Managed by Super Admin)</span></label>
+                    <input type="text" class="form-control font-monospace" id="set-google-placeid" readonly>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small text-body-secondary">Business Account ID</label>
+                    <input type="text" class="form-control font-monospace" id="set-google-accountid" placeholder="accounts/…">
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small text-body-secondary">Location ID</label>
+                    <input type="text" class="form-control font-monospace" id="set-google-locationid" placeholder="locations/…">
+                  </div>
+                  <div class="d-flex justify-content-end gap-2">
+                    <button class="btn btn-outline-secondary" id="set-google-test"><i class="bi bi-plug me-1"></i>Test Connection</button>
+                    <button class="btn btn-primary" id="set-google-save">Save Changes</button>
+                  </div>
+                  </fieldset>
+                </div>
+
+                <!-- OpenAI -->
+                <div id="set-openai" class="d-none">
+                  <h5 class="fw-semibold">AI Configuration</h5>
+                  <p class="text-body-secondary small">Configure your AI provider for intelligent review reply generation</p>
+
+                  <label class="form-label small fw-medium">AI Provider</label>
+                  <div class="row g-2 mb-3">
+                    <div class="col-6"><button class="btn btn-outline-secondary w-100 text-start p-2 rms-ai-provider-btn" data-provider="openai"><strong class="small d-block">OpenAI</strong><span class="small text-body-secondary">GPT-4o, GPT-4o Mini</span></button></div>
+                    <div class="col-6"><button class="btn btn-outline-secondary w-100 text-start p-2 rms-ai-provider-btn" data-provider="nvidia_nim"><strong class="small d-block">NVIDIA NIM</strong><span class="small text-body-secondary">Nemotron &amp; Llama models</span></button></div>
+                  </div>
+
+                  <div id="set-openai-fields">
+                    <div class="mb-3"><label class="form-label small text-body-secondary">OpenAI API Key *</label>
+                      <div class="input-group"><input type="password" class="form-control font-monospace" id="set-openai-apikey"><button class="btn btn-outline-secondary" type="button" data-toggle-pwd="set-openai-apikey"><i class="bi bi-eye"></i></button></div>
+                    </div>
+                    <div class="mb-3"><label class="form-label small text-body-secondary">OpenAI Model</label>
+                      <select class="form-select" id="set-openai-model">
+                        <option value="gpt-4o">GPT-4o (Best quality)</option><option value="gpt-4o-mini">GPT-4o Mini (Faster &amp; cheaper)</option>
+                        <option value="gpt-4-turbo">GPT-4 Turbo</option><option value="gpt-3.5-turbo">GPT-3.5 Turbo (Economic)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="set-nim-fields" class="d-none">
+                    <div class="mb-3"><label class="form-label small text-body-secondary">NVIDIA NIM API Key *</label>
+                      <div class="input-group"><input type="password" class="form-control font-monospace" id="set-nim-apikey"><button class="btn btn-outline-secondary" type="button" data-toggle-pwd="set-nim-apikey"><i class="bi bi-eye"></i></button></div>
+                    </div>
+                    <div class="mb-3"><label class="form-label small text-body-secondary">NVIDIA Model</label>
+                      <select class="form-select" id="set-nim-model">
+                        <option value="nvidia/llama-3.3-nemotron-super-49b-v1">Llama 3.3 Nemotron Super 49B (Recommended)</option>
+                        <option value="nvidia/nemotron-3-ultra-550b-a55b">Nemotron Ultra 550B (Most powerful)</option>
+                        <option value="meta/llama-3.1-70b-instruct">Llama 3.1 70B Instruct</option>
+                        <option value="meta/llama-3.1-8b-instruct">Llama 3.1 8B Instruct (Fastest)</option>
+                        <option value="mistralai/mistral-large-2-instruct">Mistral Large 2</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="mb-3"><label class="form-label small text-body-secondary">Default Tone</label>
+                    <select class="form-select" id="set-ai-tone">
+                      <option value="professional">Professional</option><option value="friendly">Friendly</option><option value="formal">Formal</option>
+                      <option value="luxury">Luxury Hotel</option><option value="hospitality">Hospitality</option><option value="empathetic">Empathetic</option>
+                    </select>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small text-body-secondary">Temperature: <span id="set-ai-temp-value">0.7</span></label>
+                    <input type="range" class="form-range" min="0" max="1" step="0.1" id="set-ai-temperature">
+                  </div>
+                  <div class="mb-3"><label class="form-label small text-body-secondary">Max Tokens</label><input type="number" class="form-control" id="set-ai-maxtokens" min="100" max="2000"></div>
+                  <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="set-ai-autoreply"><label class="form-check-label small" for="set-ai-autoreply">Auto-Generate Replies for new reviews</label></div>
+
+                  <div class="d-flex justify-content-end"><button class="btn btn-primary" id="set-openai-save">Save Changes</button></div>
+                </div>
+
+                <!-- Business / Operator Profile -->
+                <div id="set-business" class="d-none">
+                  <fieldset disabled id="set-business-fieldset">
+                  <div class="alert alert-warning py-2 small"><i class="bi bi-shield me-1"></i>Managed by your Super Admin — read only. Contact them to make changes.</div>
+                  <h5 class="fw-semibold">Operator / Property Profile</h5>
+                  <p class="text-body-secondary small">All information entered here is fed directly to the AI when generating review replies.</p>
+
+                  <div class="accordion" id="set-business-accordion">
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#biz-identity"><i class="bi bi-building me-2"></i>Property Identity</button></h2>
+                      <div id="biz-identity" class="accordion-collapse collapse show" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="mb-2"><label class="form-label small">Property Name *</label><input type="text" class="form-control" id="biz-name" placeholder="e.g. Grand Palace Hotel"></div>
+                        <div class="mb-2"><label class="form-label small">Property Type</label>
+                          <select class="form-select" id="biz-propertytype">
+                            <option value="hotel">Hotel</option><option value="resort">Resort</option><option value="boutique_hotel">Boutique Hotel</option>
+                            <option value="bnb">Bed &amp; Breakfast</option><option value="guesthouse">Guesthouse</option><option value="serviced_apartment">Serviced Apartments</option>
+                            <option value="hostel">Hostel</option><option value="villa">Villa / Holiday Home</option><option value="restaurant">Restaurant</option>
+                            <option value="cafe">Café / Coffee Shop</option><option value="retail">Retail Store</option><option value="clinic">Clinic / Healthcare</option>
+                            <option value="salon">Salon / Spa</option><option value="other">Other</option>
+                          </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Star / Quality Rating</label>
+                          <div class="btn-group w-100" id="biz-starrating">
+                            <button class="btn btn-outline-secondary" data-star="1">1★</button><button class="btn btn-outline-secondary" data-star="2">2★</button>
+                            <button class="btn btn-outline-secondary" data-star="3">3★</button><button class="btn btn-outline-secondary" data-star="4">4★</button><button class="btn btn-outline-secondary" data-star="5">5★</button>
+                          </div>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Tagline / Slogan</label><input type="text" class="form-control" id="biz-tagline" placeholder="e.g. Where every stay is a memory"></div>
+                        <div class="row g-2">
+                          <div class="col-6"><label class="form-label small">Year Established</label><input type="number" class="form-control" id="biz-yearestablished"></div>
+                          <div class="col-6"><label class="form-label small">Total Rooms / Capacity</label><input type="number" class="form-control" id="biz-totalrooms"></div>
+                        </div>
+                      </div></div>
+                    </div>
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#biz-location"><i class="bi bi-geo-alt me-2"></i>Location &amp; Address</button></h2>
+                      <div id="biz-location" class="accordion-collapse collapse" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="mb-2"><label class="form-label small">Street Address</label><input type="text" class="form-control" id="biz-address"></div>
+                        <div class="row g-2 mb-2"><div class="col-6"><label class="form-label small">City</label><input type="text" class="form-control" id="biz-city"></div><div class="col-6"><label class="form-label small">State / Region</label><input type="text" class="form-control" id="biz-state"></div></div>
+                        <div class="row g-2"><div class="col-6"><label class="form-label small">Country</label><input type="text" class="form-control" id="biz-country"></div><div class="col-6"><label class="form-label small">Postal Code</label><input type="text" class="form-control" id="biz-postalcode"></div></div>
+                      </div></div>
+                    </div>
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#biz-contact"><i class="bi bi-telephone me-2"></i>Contact Information</button></h2>
+                      <div id="biz-contact" class="accordion-collapse collapse" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="mb-2"><label class="form-label small">Phone Number</label><input type="text" class="form-control" id="biz-phone"></div>
+                        <div class="mb-2"><label class="form-label small">Business Email</label><input type="email" class="form-control" id="biz-email"></div>
+                        <div class="mb-2"><label class="form-label small">Website</label><input type="text" class="form-control" id="biz-website"></div>
+                        <div class="row g-2"><div class="col-6"><label class="form-label small">Check-in Time</label><input type="time" class="form-control" id="biz-checkin"></div><div class="col-6"><label class="form-label small">Check-out Time</label><input type="time" class="form-control" id="biz-checkout"></div></div>
+                      </div></div>
+                    </div>
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#biz-about"><i class="bi bi-file-text me-2"></i>About the Property</button></h2>
+                      <div id="biz-about" class="accordion-collapse collapse" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="mb-2"><label class="form-label small">Property Description</label><textarea class="form-control" id="biz-description" rows="4"></textarea></div>
+                        <div class="mb-2"><label class="form-label small">Unique Selling Points</label><textarea class="form-control" id="biz-uniquepoints" rows="3"></textarea></div>
+                        <div class="mb-2"><label class="form-label small">Awards &amp; Recognitions</label><textarea class="form-control" id="biz-awards" rows="2"></textarea></div>
+                      </div></div>
+                    </div>
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#biz-amenities"><i class="bi bi-lightning me-2"></i>Amenities &amp; Facilities</button></h2>
+                      <div id="biz-amenities" class="accordion-collapse collapse" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="row g-2" id="biz-amenities-grid"></div>
+                      </div></div>
+                    </div>
+                    <div class="accordion-item">
+                      <h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#biz-persona"><i class="bi bi-stars me-2"></i>AI Reply Persona</button></h2>
+                      <div id="biz-persona" class="accordion-collapse collapse show" data-bs-parent="#set-business-accordion"><div class="accordion-body">
+                        <div class="mb-2"><label class="form-label small">Manager / Owner Name</label><input type="text" class="form-control" id="biz-managername"></div>
+                        <div class="mb-2"><label class="form-label small">Manager Title</label>
+                          <select class="form-select" id="biz-managertitle">
+                            <option>General Manager</option><option>Operations Manager</option><option>Guest Relations Manager</option>
+                            <option>Owner</option><option>Director</option><option>Team Manager</option><option>Front Desk Manager</option>
+                          </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Languages Spoken</label>
+                          <div class="d-flex flex-wrap gap-1 mb-2" id="biz-languages-list"></div>
+                          <div class="input-group"><input type="text" class="form-control" id="biz-language-input" placeholder="Add language (press Enter)"><button class="btn btn-outline-secondary" id="biz-language-add">Add</button></div>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Custom AI Instructions</label><textarea class="form-control" id="biz-aiinstructions" rows="4"></textarea></div>
+                      </div></div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex justify-content-end pt-3"><button class="btn btn-primary" id="set-business-save">Save Changes</button></div>
+                  </fieldset>
+                </div>
+
+                <!-- QR Codes -->
+                <div id="set-qrcodes" class="d-none">
+                  <h5 class="fw-semibold"><i class="bi bi-qr-code me-1"></i>Review QR Codes</h5>
+                  <p class="text-body-secondary small">Your Google and TripAdvisor review QR codes are generated automatically. Add QR codes for other channels or custom links manually below.</p>
+
+                  <div class="card bg-body-tertiary mb-3"><div class="card-body">
+                    <div class="row g-2 mb-2">
+                      <div class="col-sm-6"><label class="form-label small">Label</label><input type="text" class="form-control form-control-sm" id="qr-new-label" placeholder="e.g. Front Desk Google Review"></div>
+                      <div class="col-sm-6"><label class="form-label small">Channel</label>
+                        <select class="form-select form-select-sm" id="qr-new-channel">
+                          <option value="google">Google</option><option value="booking">Booking.com</option><option value="expedia">Expedia</option>
+                          <option value="agoda">Agoda</option><option value="tripadvisor">TripAdvisor</option><option value="custom">Custom</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="form-label small">Review page URL</label>
+                    <input type="text" class="form-control form-control-sm font-monospace mb-2" id="qr-new-url" placeholder="https://…">
+                    <div class="text-end"><button class="btn btn-primary btn-sm" id="qr-new-add"><i class="bi bi-plus-lg me-1"></i>Add QR Code</button></div>
+                  </div></div>
+
+                  <div class="row g-3" id="qr-list"></div>
+                </div>
+
+              </div></div>
+            </div>
+          </div>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <script src="/js/core/config.js"></script>
+  <script src="/js/core/format.js"></script>
+  <script src="/js/core/auth.js"></script>
+  <script src="/js/core/api.js"></script>
+  <script src="/js/core/ui.js"></script>
+  <script src="/js/core/shell.js"></script>
+  <script src="/js/pages/settings.js"></script>
+</body>
+</html>

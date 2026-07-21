@@ -1,0 +1,15 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "Jwt": {
+    "Secret": "replace_with_a_long_random_string",
+    "SuperAdminSecret": "replace_with_a_different_long_random_string"
+  },
+  "Encryption": {
+    "Key": "replace_with_a_32_character_random_string"
+  }
+}
