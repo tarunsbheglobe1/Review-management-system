@@ -90,17 +90,19 @@
     const grid = document.getElementById("chn-tenant-channels-grid");
     const googleRow = googleConnections.find(g => g.businessId === selectedTenantId);
     const cards = [];
-    if (googleRow && googleRow.isConnected) {
+    if (googleRow && (googleRow.isConnected || googleRow.placeId)) {
       cards.push(`<div class="col-sm-6 col-lg-4"><div class="card h-100"><div class="card-body">
         <div class="d-flex align-items-center justify-content-between mb-2"><span class="fw-semibold small">🅶 Google</span><a href="/superadmin/channel-detail.html?channel=google" class="small">Manage</a></div>
         <div class="d-flex align-items-center justify-content-between p-2 bg-body-tertiary rounded-3">
-          <span class="small text-truncate">${escapeHtml(googleRow.accountName || googleRow.locationName || "Connected")}</span>
-          <span class="badge text-bg-success-subtle text-success-emphasis"><i class="bi bi-wifi me-1"></i>Connected</span>
+          <span class="small text-truncate">${escapeHtml(googleRow.isConnected ? (googleRow.accountName || googleRow.locationName || "Connected") : `Place ID: ${googleRow.placeId}`)}</span>
+          ${googleRow.isConnected
+            ? '<span class="badge text-bg-success-subtle text-success-emphasis"><i class="bi bi-wifi me-1"></i>Connected</span>'
+            : '<span class="badge text-bg-warning-subtle text-warning-emphasis"><i class="bi bi-clock me-1"></i>Awaiting tenant connection</span>'}
         </div>
       </div></div></div>`);
     }
     const adapterChannels = defs().filter(c => c.adapter);
-    let anyConnected = !!(googleRow && googleRow.isConnected);
+    let anyConnected = !!(googleRow && (googleRow.isConnected || googleRow.placeId));
     adapterChannels.forEach(c => {
       const conns = (connectionsByChannel[c.key] || []).filter(x => x.businessId === selectedTenantId);
       if (conns.length === 0) return;
@@ -135,7 +137,19 @@
       if (!key) return;
       bsModal.hide();
       if (key === "google") {
-        RMS.ui.toast.info("Set the Google Place ID from this tenant's detail page (Overview tab).");
+        // Pre-fill with whatever Place ID this tenant already has on file
+        // (Business.placeId, already loaded with the tenant list) instead of
+        // just bouncing the admin to another page.
+        const t = tenants.find(x => x.id === selectedTenantId);
+        const placeId = prompt("Paste the Google Place ID for this tenant:", (t && t.placeId) || "");
+        if (!placeId) return;
+        try {
+          await superAdminApi.updateTenant(selectedTenantId, { placeId: placeId.trim() });
+          if (t) t.placeId = placeId.trim();
+          RMS.ui.toast.success("Google Place ID saved — the tenant's Owner/Admin can now connect their Google account from Settings → Google Integration.");
+          await loadGoogleConnections();
+          renderTenantChannels();
+        } catch (err) { RMS.ui.toast.error((err.response && err.response.data && err.response.data.error) || "Failed to save Place ID"); }
         return;
       }
       const channel = defs().find(c => c.key === key);
