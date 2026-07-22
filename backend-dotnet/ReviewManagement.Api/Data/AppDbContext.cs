@@ -37,6 +37,10 @@ public class AppDbContext : DbContext
     public DbSet<BookingComSyncLog> BookingComSyncLogs => Set<BookingComSyncLog>();
     public DbSet<BookingComReviewLog> BookingComReviewLogs => Set<BookingComReviewLog>();
 
+    public DbSet<TripAdvisorPropertyConfig> TripAdvisorPropertyConfigs => Set<TripAdvisorPropertyConfig>();
+    public DbSet<TripAdvisorReview> TripAdvisorReviews => Set<TripAdvisorReview>();
+    public DbSet<TripAdvisorSyncLog> TripAdvisorSyncLogs => Set<TripAdvisorSyncLog>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique();
@@ -55,6 +59,9 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<BookingComReview>().HasIndex(r => new { r.HotelId, r.ReviewId }).IsUnique();
         modelBuilder.Entity<BookingComPropertyScore>().HasIndex(s => new { s.BusinessId, s.HotelId }).IsUnique();
         modelBuilder.Entity<UserPropertyAccess>().HasIndex(a => new { a.UserId, a.HotelId }).IsUnique();
+        modelBuilder.Entity<TripAdvisorPropertyConfig>().HasIndex(c => new { c.BusinessId, c.HotelId }).IsUnique();
+        modelBuilder.Entity<TripAdvisorPropertyConfig>().HasIndex(c => c.PropertyId).IsUnique();
+        modelBuilder.Entity<TripAdvisorReview>().HasIndex(r => new { r.HotelId, r.ReviewId }).IsUnique();
         modelBuilder.Entity<BookingComReviewLog>()
             .HasOne<BookingComReview>()
             .WithMany(r => r.Logs)
@@ -129,6 +136,11 @@ public class AppDbContext : DbContext
             (typeof(BookingComReviewLog), nameof(BookingComReviewLog.Message)),
             (typeof(BookingComReviewLog), nameof(BookingComReviewLog.RequestPayload)),
             (typeof(BookingComReviewLog), nameof(BookingComReviewLog.ResponsePayload)),
+            (typeof(TripAdvisorPropertyConfig), nameof(TripAdvisorPropertyConfig.LastError)),
+            (typeof(TripAdvisorReview), nameof(TripAdvisorReview.ReviewText)),
+            (typeof(TripAdvisorReview), nameof(TripAdvisorReview.ReplyText)),
+            (typeof(TripAdvisorReview), nameof(TripAdvisorReview.RawApiResponse)),
+            (typeof(TripAdvisorSyncLog), nameof(TripAdvisorSyncLog.ErrorMessage)),
         })
         {
             modelBuilder.Entity(entity).Property(prop).HasColumnType("nvarchar(max)");

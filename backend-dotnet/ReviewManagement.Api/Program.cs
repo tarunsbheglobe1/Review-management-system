@@ -5,6 +5,7 @@ using ReviewManagement.Api.Data;
 using ReviewManagement.Api.Services;
 using ReviewManagement.Api.Services.BookingCom;
 using ReviewManagement.Api.Services.Google;
+using ReviewManagement.Api.Services.TripAdvisor;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +31,10 @@ builder.Services.AddScoped<BookingAccessControlService>();
 builder.Services.AddScoped<BookingComService>();
 builder.Services.AddScoped<BookingDashboardService>();
 builder.Services.AddScoped<GoogleOAuthService>();
+
+builder.Services.AddScoped<TripAdvisorAuthService>();
+builder.Services.AddScoped<TripAdvisorApiClient>();
+builder.Services.AddScoped<TripAdvisorService>();
 
 // Two separate JWT schemes with independent signing secrets — mirrors the
 // Node app's JWT_SECRET (tenant users) vs SA_JWT_SECRET (superadmin console).
