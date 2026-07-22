@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using ReviewManagement.Api.Data;
 using ReviewManagement.Api.Services;
+using ReviewManagement.Api.Services.BookingCom;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +21,12 @@ builder.Services.AddScoped<AnalyticsService>();
 builder.Services.AddScoped<SettingsBlobService>();
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddHttpClient();
+
+builder.Services.AddScoped<BookingAuthService>();
+builder.Services.AddScoped<BookingApiClient>();
+builder.Services.AddScoped<BookingAccessControlService>();
+builder.Services.AddScoped<BookingComService>();
+builder.Services.AddScoped<BookingDashboardService>();
 
 // Two separate JWT schemes with independent signing secrets — mirrors the
 // Node app's JWT_SECRET (tenant users) vs SA_JWT_SECRET (superadmin console).

@@ -30,6 +30,13 @@ public class AppDbContext : DbContext
     public DbSet<Settings> Settings => Set<Settings>();
     public DbSet<GoogleAuth> GoogleAuths => Set<GoogleAuth>();
 
+    public DbSet<BookingComHotelConfig> BookingComHotelConfigs => Set<BookingComHotelConfig>();
+    public DbSet<BookingComReview> BookingComReviews => Set<BookingComReview>();
+    public DbSet<BookingComPropertyScore> BookingComPropertyScores => Set<BookingComPropertyScore>();
+    public DbSet<UserPropertyAccess> UserPropertyAccesses => Set<UserPropertyAccess>();
+    public DbSet<BookingComSyncLog> BookingComSyncLogs => Set<BookingComSyncLog>();
+    public DbSet<BookingComReviewLog> BookingComReviewLogs => Set<BookingComReviewLog>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique();
@@ -42,6 +49,17 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<TeamMember>().HasIndex(t => new { t.TeamId, t.UserId }).IsUnique();
         modelBuilder.Entity<Settings>().HasIndex(s => new { s.BusinessId, s.Section });
         modelBuilder.Entity<TenantModule>().HasIndex(m => new { m.BusinessId, m.Module }).IsUnique();
+
+        modelBuilder.Entity<BookingComHotelConfig>().HasIndex(c => new { c.BusinessId, c.HotelId }).IsUnique();
+        modelBuilder.Entity<BookingComHotelConfig>().HasIndex(c => c.BookingHotelId).IsUnique();
+        modelBuilder.Entity<BookingComReview>().HasIndex(r => new { r.HotelId, r.ReviewId }).IsUnique();
+        modelBuilder.Entity<BookingComPropertyScore>().HasIndex(s => new { s.BusinessId, s.HotelId }).IsUnique();
+        modelBuilder.Entity<UserPropertyAccess>().HasIndex(a => new { a.UserId, a.HotelId }).IsUnique();
+        modelBuilder.Entity<BookingComReviewLog>()
+            .HasOne<BookingComReview>()
+            .WithMany(r => r.Logs)
+            .HasForeignKey(l => l.ReviewId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<Review>()
             .HasOne(r => r.Reply)
@@ -61,6 +79,22 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Review>().Property(r => r.SentimentScore).HasColumnType("float");
         modelBuilder.Entity<AiReplyHistory>().Property(a => a.ProcessingTime).HasColumnType("float");
         modelBuilder.Entity<SyncLog>().Property(s => s.Duration).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.OverallScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.CleanScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.FacilitiesScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.LocationScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.ServicesScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.StaffScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComReview>().Property(r => r.ValueScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.OverallScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.CleanScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.FacilitiesScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.ComfortScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.LocationScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.ServicesScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.StaffScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComPropertyScore>().Property(s => s.ValueScore).HasColumnType("float");
+        modelBuilder.Entity<BookingComSyncLog>().Property(s => s.Duration).HasColumnType("float");
 
         // NVarChar(Max) for large text-y columns
         foreach (var (entity, prop) in new (Type, string)[]
@@ -84,6 +118,17 @@ public class AppDbContext : DbContext
             (typeof(GoogleAuth), nameof(GoogleAuth.AccessToken)),
             (typeof(GoogleAuth), nameof(GoogleAuth.RefreshToken)),
             (typeof(TenantModule), nameof(TenantModule.Config)),
+            (typeof(BookingComHotelConfig), nameof(BookingComHotelConfig.CredentialsEncrypted)),
+            (typeof(BookingComHotelConfig), nameof(BookingComHotelConfig.SyncCursor)),
+            (typeof(BookingComHotelConfig), nameof(BookingComHotelConfig.LastError)),
+            (typeof(BookingComReview), nameof(BookingComReview.PositiveReview)),
+            (typeof(BookingComReview), nameof(BookingComReview.NegativeReview)),
+            (typeof(BookingComReview), nameof(BookingComReview.ReplyText)),
+            (typeof(BookingComReview), nameof(BookingComReview.RawApiResponse)),
+            (typeof(BookingComSyncLog), nameof(BookingComSyncLog.ErrorMessage)),
+            (typeof(BookingComReviewLog), nameof(BookingComReviewLog.Message)),
+            (typeof(BookingComReviewLog), nameof(BookingComReviewLog.RequestPayload)),
+            (typeof(BookingComReviewLog), nameof(BookingComReviewLog.ResponsePayload)),
         })
         {
             modelBuilder.Entity(entity).Property(prop).HasColumnType("nvarchar(max)");
