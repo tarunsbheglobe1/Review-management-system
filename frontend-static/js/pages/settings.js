@@ -24,6 +24,9 @@
   }));
 
   // ── Integration section ──────────────────────────────────────────────────
+  const currentUser = RMS.auth.tenant.getUser() || {};
+  const canManageGoogle = ["OWNER", "ADMIN"].includes(currentUser.role);
+
   async function loadIntegration() {
     let status = {};
     try { status = (await googleApi.getStatus()).data.data || {}; } catch {}
@@ -35,6 +38,11 @@
       ? `${status.businessName || "Your Business"}${status.location ? " · " + status.location : ""}${status.lastSyncAt ? ` · Last synced ${formatRelativeTime(status.lastSyncAt)}` : ""}`
       : "Connect to start fetching and managing reviews";
     document.getElementById("set-sync-now").classList.toggle("d-none", !connected);
+
+    document.getElementById("set-conn-owner-note").classList.toggle("d-none", canManageGoogle);
+    document.getElementById("set-connect-google").classList.toggle("d-none", !canManageGoogle || connected);
+    document.getElementById("set-disconnect-google").classList.toggle("d-none", !canManageGoogle || !connected);
+    document.getElementById("set-discover-account").classList.toggle("d-none", !canManageGoogle || !connected || !!status.businessConfigured);
 
     if (connected) {
       let summary = {};
@@ -87,6 +95,62 @@
       document.getElementById("set-sync-now-label").textContent = "Sync Now";
     }
   });
+
+  document.getElementById("set-connect-google").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      const res = await googleApi.getAuthUrl();
+      const { url, configured } = res.data.data || {};
+      if (!configured || !url) {
+        RMS.ui.toast.error("Google OAuth isn't configured yet — ask your Super Admin to set the Client ID/Secret in Global Settings.");
+        return;
+      }
+      location.href = url;
+    } catch (err) {
+      RMS.ui.toast.error((err.response && err.response.data && err.response.data.error) || "Could not start the Google connection.");
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
+  document.getElementById("set-disconnect-google").addEventListener("click", async (e) => {
+    if (!confirm("Disconnect this Google Business Profile? You'll need to reconnect to sync or reply to reviews via Google.")) return;
+    e.target.disabled = true;
+    try {
+      await googleApi.disconnect();
+      RMS.ui.toast.success("Google account disconnected");
+      loadIntegration();
+    } catch (err) {
+      RMS.ui.toast.error((err.response && err.response.data && err.response.data.error) || "Failed to disconnect");
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
+  document.getElementById("set-discover-account").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      const res = await googleApi.discoverAccount();
+      RMS.ui.toast.success(res.data.message || "Account discovered");
+      loadIntegration();
+    } catch (err) {
+      RMS.ui.toast.error((err.response && err.response.data && err.response.data.error) || "Discover Account failed");
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
+  // Google's OAuth redirect lands back here with ?connected=true or ?error=...
+  (function handleOAuthRedirect() {
+    const params = new URLSearchParams(location.search);
+    if (params.has("connected")) {
+      RMS.ui.toast.success("Google account connected successfully!");
+      history.replaceState(null, "", location.pathname);
+    } else if (params.has("error")) {
+      RMS.ui.toast.error(decodeURIComponent(params.get("error")));
+      history.replaceState(null, "", location.pathname);
+    }
+  })();
 
   // ── Google API Keys section ──────────────────────────────────────────────
   async function loadGoogleSection() {

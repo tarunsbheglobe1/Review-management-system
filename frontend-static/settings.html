@@ -47,7 +47,7 @@
                 <div id="set-integration">
                   <h5 class="fw-semibold">Google Integration</h5>
                   <p class="text-body-secondary small">Connect and manage your Google Business Profile</p>
-                  <div class="alert alert-warning d-flex align-items-center gap-2 py-2 small"><i class="bi bi-shield"></i>Connecting or disconnecting your Google account is managed by your Super Admin. Syncing reviews is still available below.</div>
+                  <div class="alert alert-info d-flex align-items-center gap-2 py-2 small d-none" id="set-conn-owner-note"><i class="bi bi-info-circle"></i>Only the business Owner or an Admin can connect, disconnect, or discover the Google account.</div>
 
                   <div class="card mb-3" id="set-conn-card"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
                     <div class="d-flex align-items-center gap-3">
@@ -59,7 +59,9 @@
                     </div>
                     <div class="d-flex gap-2">
                       <button class="btn btn-outline-secondary btn-sm d-none" id="set-sync-now"><i class="bi bi-arrow-clockwise me-1"></i><span id="set-sync-now-label">Sync Now</span></button>
-                      <button class="btn btn-outline-danger btn-sm" disabled title="Managed by your Super Admin">Disconnect</button>
+                      <button class="btn btn-outline-secondary btn-sm d-none" id="set-discover-account"><i class="bi bi-search me-1"></i>Discover Account</button>
+                      <button class="btn btn-primary btn-sm d-none" id="set-connect-google"><i class="bi bi-google me-1"></i>Connect Google Account</button>
+                      <button class="btn btn-outline-danger btn-sm d-none" id="set-disconnect-google">Disconnect</button>
                     </div>
                   </div></div>
 

@@ -29,15 +29,16 @@
   async function renderGoogle() {
     document.getElementById("chd-body").innerHTML = `
       <div class="d-flex align-items-center justify-content-between mb-2">
-        <p class="text-body-secondary small mb-0 flex-grow-1">Google connects per-tenant through the tenant's own Google account (real OAuth) — Super Admin can't complete that connection, but can set which listing (Place ID) it should match.</p>
+        <p class="text-body-secondary small mb-0 flex-grow-1">Google connects per-tenant through the tenant's own Google account (real OAuth, done by that tenant's Owner/Admin from their own Settings page) — Super Admin sets which listing (Place ID) it should match.</p>
         <button class="btn btn-danger btn-sm flex-shrink-0 ms-3" id="chd-google-add"><i class="bi bi-plus-lg me-1"></i>Add Property</button>
       </div>
       <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
         <thead class="table-light small text-uppercase text-body-secondary"><tr><th>Tenant</th><th>Status</th><th>Place ID</th><th>Google Account</th><th>Location</th></tr></thead>
         <tbody id="chd-google-tbody"></tbody>
       </table></div></div>`;
+    let all = [];
     try {
-      const all = (await superAdminGoogleApi.getConnections()).data.data || [];
+      all = (await superAdminGoogleApi.getConnections()).data.data || [];
       const rows = tenantId ? all.filter(r => r.businessId === tenantId) : all;
       document.getElementById("chd-google-tbody").innerHTML = rows.length ? rows.map(r => `<tr>
         <td class="fw-medium small">${escapeHtml(r.businessName)}</td>
@@ -56,11 +57,14 @@
         selTenantId = await promptSelectTenant();
         if (!selTenantId) return;
       }
-      const placeId = prompt("Paste the Google Place ID for this tenant:");
+      // Pre-fill with whatever Place ID this tenant already has on file
+      // (from the connections list just loaded) instead of always asking blank.
+      const existing = all.find(r => r.businessId === selTenantId);
+      const placeId = prompt("Paste the Google Place ID for this tenant:", existing && existing.placeId ? existing.placeId : "");
       if (!placeId) return;
       try {
         await superAdminApi.updateTenant(selTenantId, { placeId: placeId.trim() });
-        RMS.ui.toast.success("Google Place ID saved");
+        RMS.ui.toast.success("Google Place ID saved — the tenant's Owner/Admin can now connect their Google account from Settings → Google Integration.");
         renderGoogle();
       } catch (err) { RMS.ui.toast.error((err.response && err.response.data && err.response.data.error) || "Failed to save Place ID"); }
     });
