@@ -23,6 +23,7 @@ builder.Services.AddScoped<SettingsBlobService>();
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddHttpClient();
 
+builder.Services.AddSingleton<BookingTokenAuthService>();
 builder.Services.AddScoped<BookingAuthService>();
 builder.Services.AddScoped<BookingApiClient>();
 builder.Services.AddScoped<BookingAccessControlService>();

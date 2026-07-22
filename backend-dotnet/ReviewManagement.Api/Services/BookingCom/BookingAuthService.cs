@@ -11,23 +11,24 @@ public class BookingAuthException : Exception
     public BookingAuthException(string message) : base(message) { }
 }
 
-public record ResolvedBookingAuth(string BaseUrl, string AuthHeader, string BookingHotelId);
+public record BookingRefreshable(string ClientId, string ClientSecret);
+public record ResolvedBookingAuth(string BaseUrl, string AuthHeader, string BookingHotelId, BookingRefreshable? Refreshable = null);
 
-// Resolves the effective base URL + Basic-auth header for a hotel's
-// Booking.com connection, decrypting stored credentials on demand.
-// Phase: token-based (Bearer/Connectivity Portal) auth isn't implemented —
-// no real deployment has those credentials yet, and it requires a live HTTP
-// call to Booking.com's token endpoint. Basic-auth (username+password
-// machine account, per-hotel or platform-wide) is fully real.
+// Resolves the effective base URL + auth header (Basic or Bearer, depending
+// on which type of machine account is configured) for a hotel's Booking.com
+// connection, decrypting stored credentials on demand. Credentials never
+// leave this class decrypted.
 public class BookingAuthService
 {
     private readonly AppDbContext _db;
     private readonly EncryptionService _encryption;
+    private readonly BookingTokenAuthService _tokenAuth;
 
-    public BookingAuthService(AppDbContext db, EncryptionService encryption)
+    public BookingAuthService(AppDbContext db, EncryptionService encryption, BookingTokenAuthService tokenAuth)
     {
         _db = db;
         _encryption = encryption;
+        _tokenAuth = tokenAuth;
     }
 
     public async Task<ResolvedBookingAuth> ResolveAuthAsync(string businessId, string hotelId)
@@ -37,20 +38,22 @@ public class BookingAuthService
         if (config == null) throw new BookingAuthException("No Booking.com configuration found for this hotel.");
         if (!config.ApiEnabled) throw new BookingAuthException("Booking.com integration is disabled for this hotel.");
 
-        var authHeader = await BuildAuthHeaderAsync(config);
+        var (authHeader, refreshable) = await BuildAuthHeaderAsync(config);
         var baseUrl = !string.IsNullOrEmpty(config.ApiBaseUrl) ? config.ApiBaseUrl : "https://supply-xml.booking.com";
 
-        return new ResolvedBookingAuth(baseUrl, authHeader, config.BookingHotelId);
+        return new ResolvedBookingAuth(baseUrl, authHeader, config.BookingHotelId, refreshable);
     }
 
-    private async Task<string> BuildAuthHeaderAsync(BookingComHotelConfig config)
+    private async Task<(string authHeader, BookingRefreshable? refreshable)> BuildAuthHeaderAsync(BookingComHotelConfig config)
     {
-        // Per-hotel override takes priority over any platform default.
+        // Per-hotel Basic-auth override takes priority over any platform
+        // default, token-based or not — a hotel with its own machine account
+        // should never silently fall back to the platform's.
         if (!string.IsNullOrEmpty(config.CredentialsEncrypted))
         {
             var (username, password) = DecryptCredentials(config.CredentialsEncrypted);
             if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
-                return BasicHeader(username, password);
+                return (BasicHeader(username, password), null);
         }
 
         var globalRow = await _db.GlobalSettings.FirstOrDefaultAsync(g => g.Section == "bookingcom");
@@ -60,19 +63,32 @@ public class BookingAuthService
         var globalClientSecretEncrypted = globalData?["clientSecretEncrypted"]?.ToString();
         var globalCredentialsEncrypted = globalData?["credentialsEncrypted"]?.ToString();
 
+        // Prefer token-based auth (Booking.com's newer, recommended scheme)
+        // when a platform-wide client_id/client_secret is configured.
         if (!string.IsNullOrEmpty(globalClientId) && !string.IsNullOrEmpty(globalClientSecretEncrypted))
-            throw new BookingAuthException(
-                "This platform's Booking.com default uses token-based (Connectivity Portal) auth, which isn't implemented in this deployment yet — configure a username/password machine account for this hotel instead.");
+        {
+            var clientSecret = _encryption.Decrypt(globalClientSecretEncrypted);
+            var jwt = await _tokenAuth.GetJwtAsync(globalClientId, clientSecret);
+            return ($"Bearer {jwt}", new BookingRefreshable(globalClientId, clientSecret));
+        }
 
         if (!string.IsNullOrEmpty(globalCredentialsEncrypted))
         {
             var (username, password) = DecryptCredentials(globalCredentialsEncrypted);
             if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
-                return BasicHeader(username, password);
+                return (BasicHeader(username, password), null);
         }
 
         throw new BookingAuthException(
             "No Booking.com machine account configured — set one for this property, or ask your platform admin to set the platform default in Global Settings.");
+    }
+
+    // Forces a fresh JWT (rate-limit-guarded) and rebuilds the Bearer header —
+    // used for the "401 → refresh once → retry" path.
+    public async Task<string> RefreshAuthHeaderAsync(BookingRefreshable refreshable)
+    {
+        var jwt = await _tokenAuth.ForceRefreshJwtAsync(refreshable.ClientId, refreshable.ClientSecret);
+        return $"Bearer {jwt}";
     }
 
     private (string username, string password) DecryptCredentials(string encrypted)
