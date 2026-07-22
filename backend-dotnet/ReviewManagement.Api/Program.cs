@@ -4,6 +4,7 @@ using Microsoft.IdentityModel.Tokens;
 using ReviewManagement.Api.Data;
 using ReviewManagement.Api.Services;
 using ReviewManagement.Api.Services.BookingCom;
+using ReviewManagement.Api.Services.Google;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +28,7 @@ builder.Services.AddScoped<BookingApiClient>();
 builder.Services.AddScoped<BookingAccessControlService>();
 builder.Services.AddScoped<BookingComService>();
 builder.Services.AddScoped<BookingDashboardService>();
+builder.Services.AddScoped<GoogleOAuthService>();
 
 // Two separate JWT schemes with independent signing secrets — mirrors the
 // Node app's JWT_SECRET (tenant users) vs SA_JWT_SECRET (superadmin console).

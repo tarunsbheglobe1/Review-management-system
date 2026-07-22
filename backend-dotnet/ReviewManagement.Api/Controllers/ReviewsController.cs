@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using ReviewManagement.Api.Common;
 using ReviewManagement.Api.Data;
 using ReviewManagement.Api.Entities;
+using ReviewManagement.Api.Services.Google;
 
 namespace ReviewManagement.Api.Controllers;
 
@@ -16,11 +17,13 @@ public class ReviewsController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ILogger<ReviewsController> _logger;
+    private readonly GoogleOAuthService _google;
 
-    public ReviewsController(AppDbContext db, ILogger<ReviewsController> logger)
+    public ReviewsController(AppDbContext db, ILogger<ReviewsController> logger, GoogleOAuthService google)
     {
         _db = db;
         _logger = logger;
+        _google = google;
     }
 
     private IActionResult? RequireTenant(out string businessId)
@@ -180,25 +183,48 @@ public class ReviewsController : ControllerBase
     {
         var guard = RequireTenant(out var businessId); if (guard != null) return guard;
 
-        // Phase 1: no real Google API integration yet — honestly report 0
-        // new reviews rather than fabricate data, matching what the Node app
-        // itself would do with unconfigured (placeholder) Google credentials.
-        var syncLog = new SyncLog
-        {
-            Id = IdGen.NewId(),
-            BusinessId = businessId,
-            Status = "SUCCESS",
-            ReviewsSynced = 0,
-            NewReviews = 0,
-            UpdatedReviews = 0,
-            CompletedAt = DateTime.UtcNow,
-            Duration = 0,
-            TriggeredBy = "manual",
-        };
+        var start = DateTime.UtcNow;
+        var syncLog = new SyncLog { Id = IdGen.NewId(), BusinessId = businessId, Status = "IN_PROGRESS", TriggeredBy = "manual" };
         _db.SyncLogs.Add(syncLog);
         await _db.SaveChangesAsync();
 
-        return Ok(ApiResponse<object>.Ok(syncLog, "Google is not connected yet — configure it in Settings to sync real reviews."));
+        try
+        {
+            var result = await _google.SyncReviewsAsync(businessId);
+            var duration = (DateTime.UtcNow - start).TotalSeconds;
+
+            syncLog.Status = result.TotalSynced > 0 || result.Error == null ? "SUCCESS" : "FAILED";
+            syncLog.ReviewsSynced = result.TotalSynced;
+            syncLog.NewReviews = result.NewReviews;
+            syncLog.UpdatedReviews = result.UpdatedReviews;
+            syncLog.CompletedAt = DateTime.UtcNow;
+            syncLog.Duration = duration;
+            syncLog.Errors = result.Error != null ? System.Text.Json.JsonSerializer.Serialize(new[] { result.Error }) : null;
+            await _db.SaveChangesAsync();
+
+            if (result.NewReviews > 0)
+            {
+                _db.Notifications.Add(new Notification
+                {
+                    Id = IdGen.NewId(), BusinessId = businessId, Type = "SYNC_COMPLETE",
+                    Title = $"Sync complete — {result.NewReviews} new review{(result.NewReviews > 1 ? "s" : "")}",
+                    Message = $"Synced {result.TotalSynced} reviews via {(result.Source == "business_profile" ? "Google Business Profile" : "Google Places API")}.",
+                });
+                await _db.SaveChangesAsync();
+            }
+
+            return Ok(ApiResponse<object>.Ok(syncLog,
+                result.Error ?? $"Synced {result.TotalSynced} reviews ({result.NewReviews} new) via {(result.Source == "business_profile" ? "Google Business Profile" : "Google Places API")}."));
+        }
+        catch (Exception err)
+        {
+            syncLog.Status = "FAILED";
+            syncLog.CompletedAt = DateTime.UtcNow;
+            syncLog.Duration = (DateTime.UtcNow - start).TotalSeconds;
+            syncLog.Errors = System.Text.Json.JsonSerializer.Serialize(new[] { err.Message });
+            await _db.SaveChangesAsync();
+            throw;
+        }
     }
 
     [HttpPost("{id}/reply")]
@@ -224,9 +250,36 @@ public class ReviewsController : ControllerBase
             reply.UpdatedAt = DateTime.UtcNow;
         }
 
-        // Phase 1: Google posting isn't wired up (no real OAuth) — always
-        // local-only, matching current behavior with placeholder credentials.
         var isPlacesReview = review.GoogleReviewId?.StartsWith("places_") ?? false;
+        var postedToGoogle = false;
+        string? googlePostError = null;
+
+        if (!isPlacesReview && !string.IsNullOrEmpty(review.GoogleReviewId))
+        {
+            try
+            {
+                var creds = await _google.GetCredentialsAsync(businessId);
+                var accessToken = await _google.GetValidAccessTokenAsync(businessId);
+                bool IsPlaceholder(string? v) => string.IsNullOrEmpty(v) || v.Contains("your_") || v.Contains("your-");
+
+                if (accessToken != null && !IsPlaceholder(creds.AccountId) && !IsPlaceholder(creds.LocationId))
+                {
+                    var reviewName = $"{creds.AccountId}/{creds.LocationId}/reviews/{review.GoogleReviewId}";
+                    await _google.PostReplyToGoogleAsync(businessId, reviewName, body.Text);
+                    postedToGoogle = true;
+                    reply.PostedToGoogle = true;
+                    reply.PostedAt = DateTime.UtcNow;
+                }
+                else
+                {
+                    googlePostError = "Google Business Profile not configured. Go to Integrations to connect.";
+                }
+            }
+            catch (Exception googleErr)
+            {
+                googlePostError = googleErr.Message;
+            }
+        }
 
         _db.Notifications.Add(new Notification
         {
@@ -234,9 +287,11 @@ public class ReviewsController : ControllerBase
             BusinessId = businessId,
             Type = "REPLY_POSTED",
             Title = $"Reply to {review.ReviewerName}'s review",
-            Message = isPlacesReview
-                ? $"Your reply to {review.ReviewerName} has been saved locally. (Google Places reviews cannot be replied via API — visit Google Maps to reply there.)"
-                : $"Your reply to {review.ReviewerName} has been saved locally.",
+            Message = postedToGoogle
+                ? $"Your reply to {review.ReviewerName} has been saved and posted to Google."
+                : isPlacesReview
+                    ? $"Your reply to {review.ReviewerName} has been saved locally. (Google Places reviews cannot be replied via API — visit Google Maps to reply there.)"
+                    : $"Your reply to {review.ReviewerName} has been saved locally.",
             ReviewId = review.Id,
         });
 
@@ -248,13 +303,15 @@ public class ReviewsController : ControllerBase
             reply.ReviewId,
             reply.Text,
             reply.IsAiGenerated,
-            postedToGoogle = false,
+            postedToGoogle,
             isPlacesReview,
             reply.CreatedAt,
             reply.UpdatedAt,
-        }, isPlacesReview
-            ? "Reply saved locally. Note: Google Places reviews must be replied to directly on Google Maps."
-            : "Reply saved locally."));
+        }, postedToGoogle
+            ? "Reply posted to Google successfully"
+            : isPlacesReview
+                ? "Reply saved locally. Note: Google Places reviews must be replied to directly on Google Maps."
+                : $"Reply saved locally{(googlePostError != null ? $" (Google posting failed: {googlePostError})" : ".")}"));
     }
 
     [HttpPut("{id}/reply/{replyId}")]

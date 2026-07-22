@@ -69,4 +69,32 @@ public class JwtService
 
     public SecurityKey UserSigningKey => new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_userSecret));
     public SecurityKey SuperAdminSigningKey => new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_superAdminSecret));
+
+    // Google's OAuth redirect (public, no Authorization header we control) needs
+    // a way to know which tenant kicked off the flow — a short-lived signed
+    // state token carrying businessId, same secret as tenant JWTs.
+    public string SignOAuthState(string businessId) =>
+        WriteToken(new List<Claim> { new("businessId", businessId) }, _userSecret, TimeSpan.FromMinutes(15));
+
+    public string? VerifyOAuthState(string? state)
+    {
+        if (string.IsNullOrEmpty(state)) return null;
+        try
+        {
+            var handler = new JwtSecurityTokenHandler();
+            var principal = handler.ValidateToken(state, new TokenValidationParameters
+            {
+                ValidateIssuer = false,
+                ValidateAudience = false,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = UserSigningKey,
+            }, out _);
+            return principal.FindFirst("businessId")?.Value;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }
